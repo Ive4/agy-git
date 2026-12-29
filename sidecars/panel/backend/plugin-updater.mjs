@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 import { buildPanelAppBundle, buildPanelPageHtml } from '../public-bundle.mjs';
 import { AppError, ERROR_CODES } from './git-runner.mjs';
 
-export const PLUGIN_NAME = 'antigravity-git-worktree';
+export const PLUGIN_NAME = 'agy-git';
 export const PLUGIN_UPDATE_BUNDLE_FORMAT_VERSION = 1;
 export const DEFAULT_UPDATE_CHECK_TTL_MS = 15 * 60 * 1000;
 export const CHECK_REQUEST_TIMEOUT_MS = 12_000;

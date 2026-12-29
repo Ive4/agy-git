@@ -135,9 +135,7 @@ function buildHeaderSummaryBadge(summary, isZh) {
   }
   if (summary.dirtyFiles > 0) {
     return {
-      badge: isZh
-        ? (summary.dirtyRepos > 1 ? `未提交 ${summary.dirtyFiles} (${summary.dirtyRepos}仓)` : `未提交 ${summary.dirtyFiles}`)
-        : `${summary.dirtyFiles} dirty`,
+      badge: isZh ? `未提交 ${summary.dirtyFiles}` : `${summary.dirtyFiles} dirty`,
       badgeTone: 'warning',
     };
   }
@@ -258,8 +256,8 @@ function buildHeaderActions(summary, prefs, isZh, { includeRefresh = true } = {}
       actions.push({
         id: 'batch-commit',
         label: isZh
-          ? (summary.committableRepos > 1 ? `一键提交 (${summary.committableRepos})` : '一键提交')
-          : (summary.committableRepos > 1 ? `Commit all (${summary.committableRepos})` : 'Commit'),
+          ? (summary.committableRepos > 1 ? `提交 ${summary.committableRepos}` : '提交')
+          : (summary.committableRepos > 1 ? `Commit ${summary.committableRepos}` : 'Commit'),
         icon: 'commit',
         tone: 'active',
         tooltip: isZh ? '暂存所有变动仓库并自动生成提交说明' : 'Stage and commit all dirty repos with auto-generated messages',
@@ -268,7 +266,7 @@ function buildHeaderActions(summary, prefs, isZh, { includeRefresh = true } = {}
     if (summary.behindRepos > 1) {
       actions.push({
         id: 'pull-all',
-        label: isZh ? '全部拉取' : 'Pull all',
+        label: isZh ? '拉取' : 'Pull',
         icon: 'pull',
         tooltip: isZh ? '拉取所有落后于远端的仓库' : 'Pull all repositories behind upstream',
       });
@@ -276,7 +274,7 @@ function buildHeaderActions(summary, prefs, isZh, { includeRefresh = true } = {}
     if (summary.pushableRepos > 1) {
       actions.push({
         id: 'push-all',
-        label: isZh ? '全部推送' : 'Push all',
+        label: isZh ? '推送' : 'Push',
         icon: 'push',
         tooltip: isZh ? '推送所有存在待提交或未发布分支的仓库' : 'Push all ahead or unpublished repositories',
       });
@@ -285,9 +283,9 @@ function buildHeaderActions(summary, prefs, isZh, { includeRefresh = true } = {}
   if (includeRefresh) {
     actions.push({
       id: 'open-panel',
-      label: isZh ? '打开面板' : 'Open Panel',
+      label: '',
       icon: 'panel',
-      tooltip: isZh ? '在侧边栏打开 Git Graph 插件' : 'Open Git Graph sidebar plugin',
+      tooltip: isZh ? '打开 agy-git 面板' : 'Open agy-git panel',
     });
     actions.push({
       id: 'refresh',
@@ -448,7 +446,7 @@ export function createSlotProviderHandler(deps = {}) {
         icon: isWorktree ? 'worktree' : 'folder',
         ...(status.iconTone !== 'neutral' ? { iconTone: status.iconTone } : {}),
         titleActionId: 'open-panel',
-        tooltip: `${status.statusText}\n${repo.worktreePath}\n${isZh ? '点击打开 Git Graph 侧边栏' : 'Click to open Git Graph sidebar'}`,
+        tooltip: `${status.statusText}\n${repo.worktreePath}\n${isZh ? '点击打开 agy-git 侧边栏' : 'Click to open agy-git sidebar'}`,
         badges: [],
         picker: branchLabel
           ? {
@@ -493,13 +491,13 @@ export function createSlotProviderHandler(deps = {}) {
           id,
           ok: true,
           hidden: false,
-          title: isZh ? '仓库与分支' : 'Repositories',
+          title: 'Git',
           badge,
           badgeTone,
           defaultOpen: true,
           headerActions,
           rows,
-          emptyText: isZh ? '未检测到 Git 仓库' : 'No Git repositories detected',
+          emptyText: isZh ? '无 Git 仓库' : 'No Git repos',
         };
       }
 
@@ -523,7 +521,7 @@ export function createSlotProviderHandler(deps = {}) {
             sublabel: occupied
               ? (isZh ? `已在其他工作树检出: ${b.checkedOutWorktreePath}` : `Checked out in ${b.checkedOutWorktreePath}`)
               : (b.upstream ? `-> ${b.upstream}` : ''),
-            group: isZh ? '本地分支' : 'Local',
+            group: isZh ? '本地' : 'Local',
             current: Boolean(b.isCurrent),
             disabled: occupied,
           });
@@ -534,7 +532,7 @@ export function createSlotProviderHandler(deps = {}) {
             id: `remote:${r.name}`,
             label: r.name,
             sublabel: isZh ? `检出并跟踪 ${r.shortName}` : `Track as ${r.shortName}`,
-            group: isZh ? '远端分支' : 'Remote',
+            group: isZh ? '远端' : 'Remote',
             current: false,
             disabled: false,
           });
@@ -666,7 +664,7 @@ export function createSlotProviderHandler(deps = {}) {
           return {
             id,
             ok: true,
-            openSidecar: { title: 'Git Graph', sidecarId: 'panel' },
+            openSidecar: { title: 'agy-git', sidecarId: 'panel' },
             refresh: false,
           };
         }
@@ -736,7 +734,7 @@ export function createSlotProviderHandler(deps = {}) {
             return {
               id,
               ok: false,
-              error: isZh ? '拉取产生冲突，请在 Git Graph 面板处理' : 'Pull resulted in conflicts; resolve in Git Graph',
+              error: isZh ? '拉取产生冲突，请在 agy-git 面板处理' : 'Pull resulted in conflicts; resolve in agy-git',
               refresh: true,
             };
           }

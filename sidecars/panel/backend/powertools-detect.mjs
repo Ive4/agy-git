@@ -20,7 +20,7 @@ const SEMVER_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Z
 const NUMERIC_IDENT_PATTERN = /^\d+$/;
 const COMPOSER_GIT_BAR_PATTERN = /\bcomposerGitBar\b/;
 const TRUSTED_COMPANION_SLOTS_PATTERN = /\btrustedCompanionSlots\b/;
-const UI_SLOTS_PLUGIN_ID = 'antigravity-git-worktree';
+const UI_SLOTS_PLUGIN_ID = 'agy-git';
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);

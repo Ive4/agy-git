@@ -266,8 +266,8 @@ test("plugin.json matches spec 8.1 and has no UTF-8 BOM", () => {
   );
 
   const manifest = JSON.parse(rawBytes.toString("utf8"));
-  assert.equal(manifest.name, "antigravity-git-worktree");
-  assert.equal(manifest.displayName, "Git Graph");
+  assert.equal(manifest.name, "agy-git");
+  assert.equal(manifest.displayName, "agy-git");
   assert.match(manifest.version, /^\d+\.\d+\.\d+/);
   assert.equal(manifest.version, "0.1.0");
   assert.equal(
@@ -315,19 +315,19 @@ test("sidecars/panel/sidecar.json matches spec 8.1 and forbids unsafe keys/templ
   assert.equal(sidecar.command, "node");
   assert.deepEqual(sidecar.args, ["--max-old-space-size=192", "main.mjs"]);
   assert.equal(sidecar.restart_policy, "always");
-  assert.equal(sidecar.display_name, "Git Graph");
+  assert.equal(sidecar.display_name, "agy-git");
   assert.equal(
     sidecar.description,
     "Source Control and Commit Graph following the active conversation workspace.",
   );
   assert.equal(sidecar.has_web_ui, true);
   assert.deepEqual(sidecar.ui_config, {
-    display_name: "Git Graph",
+    display_name: "agy-git",
     views: [
       {
         path: "/",
         entrypoint: "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
-        title: "Git Graph",
+        title: "agy-git",
       },
     ],
   });
@@ -430,7 +430,7 @@ test(
       );
       assert.match(
         astCheck,
-        /TargetDir=\(Join-Path \$home '\.gemini\\config\\plugins\\antigravity-git-worktree'\)/,
+        /TargetDir=\(Join-Path \$home '\.gemini\\config\\plugins\\agy-git'\)/,
       );
       assert.match(astCheck, /Link=/);
       assert.match(astCheck, /Uninstall=/);
@@ -451,11 +451,11 @@ test(
       );
       assert.match(
         helpOut,
-        /安装、更新或卸载 Antigravity 2\.0 "Git Graph" 插件/,
+        /安装、更新或卸载 Antigravity 2\.0 "agy-git" 插件/,
       );
       assert.match(
         helpOut,
-        /Install, update, or uninstall the Antigravity 2\.0 "Git Graph" plugin/,
+        /Install, update, or uninstall the Antigravity 2\.0 "agy-git" plugin/,
       );
 
       // 1. 直接针对真实仓库执行默认拷贝安装
@@ -467,12 +467,12 @@ test(
       assertBilingualBlocks(
         realInstall.stdout,
         [
-          /已将 "Git Graph" \(antigravity-git-worktree\) 安装至/,
-          /下一步：打开 Antigravity Customizations 并启用 "Git Graph"/,
+          /已将 "agy-git" 安装至/,
+          /下一步：打开 Antigravity Customizations 并启用 "agy-git"/,
         ],
         [
-          /Installed 'Git Graph' \(antigravity-git-worktree\) to:/,
-          /Next step: Open Antigravity Customizations and enable "Git Graph"/,
+          /Installed 'agy-git' to:/,
+          /Next step: Open Antigravity Customizations and enable "agy-git"/,
         ],
       );
 
@@ -579,12 +579,12 @@ test(
       assertBilingualBlocks(
         overwriteInstall.stdout,
         [
-          /已更新 "Git Graph" \(antigravity-git-worktree\)/,
-          /先关闭再重新开启 "Git Graph"/,
+          /已更新 "agy-git"/,
+          /先关闭再重新开启 "agy-git"/,
         ],
         [
-          /Updated 'Git Graph' \(antigravity-git-worktree\) at:/,
-          /toggle "Git Graph" off and back on/,
+          /Updated 'agy-git' at:/,
+          /toggle "agy-git" off and back on/,
         ],
       );
       assert.equal(
@@ -607,12 +607,12 @@ test(
       assertBilingualBlocks(
         linkInstall.stdout,
         [
-          /已创建 "Git Graph" \(antigravity-git-worktree\) 目录联接（Junction）/,
-          /先关闭再重新开启 "Git Graph"/,
+          /已创建 "agy-git" 目录联接（Junction）/,
+          /先关闭再重新开启 "agy-git"/,
         ],
         [
-          /Linked 'Git Graph' \(antigravity-git-worktree\) junction:/,
-          /toggle "Git Graph" off and back on/,
+          /Linked 'agy-git' junction:/,
+          /toggle "agy-git" off and back on/,
         ],
       );
       const linkStat = fs.lstatSync(fixtureTargetDir);
@@ -659,8 +659,8 @@ test(
       assert.equal(uninstallLink.status, 0, uninstallLink.stderr);
       assertBilingualBlocks(
         uninstallLink.stdout,
-        [/已卸载 "Git Graph" \(antigravity-git-worktree\)/],
-        [/Uninstalled 'Git Graph' \(antigravity-git-worktree\) from:/],
+        [/已卸载 "agy-git"/],
+        [/Uninstalled 'agy-git' from:/],
       );
       assert.equal(
         fs.existsSync(fixtureTargetDir),
@@ -678,8 +678,8 @@ test(
       assert.equal(uninstallMissing.status, 0, uninstallMissing.stderr);
       assertBilingualBlocks(
         uninstallMissing.stdout,
-        [/未在以下路径检测到已安装的 "Git Graph"/],
-        [/Plugin 'Git Graph' is not installed at:/],
+        [/未在以下路径检测到已安装的 "agy-git"/],
+        [/Plugin 'agy-git' is not installed at:/],
       );
 
       // 8. 参数互斥与源码防误删守卫
@@ -972,7 +972,7 @@ test("scripts/install.sh adheres to bash/LF/shebang/whitelist/symlink-safety rul
   assert.match(shText, /\.scratch/);
   assert.match(shText, /\*\.log/);
   assert.match(shText, /Antigravity Customizations/);
-  assert.match(shText, /Git Graph/);
+  assert.match(shText, /agy-git/);
   assert.doesNotMatch(shText, /\.gemini\/config\/config\.json/);
 
   const bashExe = findWorkingBash();
@@ -1030,12 +1030,12 @@ test("scripts/install.sh adheres to bash/LF/shebang/whitelist/symlink-safety rul
     assertBilingualBlocks(
       copyOut,
       [
-        /已将 "Git Graph" \(antigravity-git-worktree\) 安装至/,
-        /下一步：打开 Antigravity Customizations 并启用 "Git Graph"/,
+        /已将 "agy-git" 安装至/,
+        /下一步：打开 Antigravity Customizations 并启用 "agy-git"/,
       ],
       [
-        /Installed 'Git Graph' \(antigravity-git-worktree\) to:/,
-        /Next step: Open Antigravity Customizations and enable "Git Graph"/,
+        /Installed 'agy-git' to:/,
+        /Next step: Open Antigravity Customizations and enable "agy-git"/,
       ],
     );
     assert.ok(fs.existsSync(path.join(targetDir, "plugin.json")));
@@ -1066,12 +1066,12 @@ test("scripts/install.sh adheres to bash/LF/shebang/whitelist/symlink-safety rul
     assertBilingualBlocks(
       updateOut,
       [
-        /已更新 "Git Graph" \(antigravity-git-worktree\)/,
-        /先关闭再重新开启 "Git Graph"/,
+        /已更新 "agy-git"/,
+        /先关闭再重新开启 "agy-git"/,
       ],
       [
-        /Updated 'Git Graph' \(antigravity-git-worktree\) at:/,
-        /toggle "Git Graph" off and back on/,
+        /Updated 'agy-git' at:/,
+        /toggle "agy-git" off and back on/,
       ],
     );
 
@@ -1085,8 +1085,8 @@ test("scripts/install.sh adheres to bash/LF/shebang/whitelist/symlink-safety rul
     );
     assertBilingualBlocks(
       uninstallOut,
-      [/已卸载 "Git Graph" \(antigravity-git-worktree\)/],
-      [/Uninstalled 'Git Graph' \(antigravity-git-worktree\) from:/],
+      [/已卸载 "agy-git"/],
+      [/Uninstalled 'agy-git' from:/],
     );
     assert.equal(fs.existsSync(targetDir), false);
 
@@ -1100,8 +1100,8 @@ test("scripts/install.sh adheres to bash/LF/shebang/whitelist/symlink-safety rul
     );
     assertBilingualBlocks(
       uninstallMissingOut,
-      [/未在以下路径检测到已安装的 "Git Graph"/],
-      [/Plugin 'Git Graph' is not installed at:/],
+      [/未在以下路径检测到已安装的 "agy-git"/],
+      [/Plugin 'agy-git' is not installed at:/],
     );
     assertFixtureSourceIntact(fixtureSrcDir);
   } finally {
@@ -1197,15 +1197,15 @@ test(
       assertBilingualBlocks(
         updateRes.stdout,
         [
-          /已更新 "Git Graph"/,
+          /已更新 "agy-git"/,
           new RegExp(
-            `已自动重启运行中的 "Git Graph" Sidecar（PID ${proc1.pid}）`,
+            `已自动重启运行中的 "agy-git" Sidecar（PID ${proc1.pid}）`,
           ),
         ],
         [
-          /Updated 'Git Graph'/,
+          /Updated 'agy-git'/,
           new RegExp(
-            `Automatically restarted the running "Git Graph" sidecar \\(PID ${proc1.pid}\\)`,
+            `Automatically restarted the running "agy-git" sidecar \\(PID ${proc1.pid}\\)`,
           ),
         ],
       );
@@ -1231,8 +1231,8 @@ test(
       );
       assertBilingualBlocks(
         reusedRes.stdout,
-        [/已更新 "Git Graph"/, /先关闭再重新开启 "Git Graph"/],
-        [/Updated 'Git Graph'/, /toggle "Git Graph" off and back on/],
+        [/已更新 "agy-git"/, /先关闭再重新开启 "agy-git"/],
+        [/Updated 'agy-git'/, /toggle "agy-git" off and back on/],
       );
       proc2.kill();
 
@@ -1260,14 +1260,14 @@ test(
       assertBilingualBlocks(
         uninstallRes.stdout,
         [
-          new RegExp(`已停止运行中的 "Git Graph" Sidecar（PID ${proc3.pid}）`),
-          /已卸载 "Git Graph"/,
+          new RegExp(`已停止运行中的 "agy-git" Sidecar（PID ${proc3.pid}）`),
+          /已卸载 "agy-git"/,
         ],
         [
           new RegExp(
-            `Stopped running 'Git Graph' sidecar \\(PID ${proc3.pid}\\)`,
+            `Stopped running 'agy-git' sidecar \\(PID ${proc3.pid}\\)`,
           ),
-          /Uninstalled 'Git Graph'/,
+          /Uninstalled 'agy-git'/,
         ],
       );
     } finally {

@@ -166,7 +166,7 @@ function readStaticAsset(routePathname, publicDir = PUBLIC_DIR) {
         body: 'Not found',
       };
     }
-    console.error(`[antigravity-git-worktree] Failed to build static asset ${routePathname}:`, error);
+    console.error(`[agy-git] Failed to build static asset ${routePathname}:`, error);
     return {
       status: 500,
       contentType: 'text/plain; charset=utf-8',
@@ -773,7 +773,7 @@ export async function bootPanelServer(cliArgs = process.argv.slice(2)) {
   if (isSidecar) {
     writeSidecarPidFile();
   } else {
-    console.log(`[antigravity-git-worktree] Standalone server listening at ${instance.url}`);
+    console.log(`[agy-git] Standalone server listening at ${instance.url}`);
   }
 
   let shuttingDown = false;
@@ -814,7 +814,7 @@ function isDirectEntryInvocation() {
 
 if (isDirectEntryInvocation()) {
   bootPanelServer().catch((error) => {
-    console.error('[antigravity-git-worktree] Fatal startup error:', error);
+    console.error('[agy-git] Fatal startup error:', error);
     process.exit(1);
   });
 }

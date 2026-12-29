@@ -124,13 +124,13 @@ async function createMultiRepoFixture() {
 test('powertools-slots.json declares valid v1 schema and sidecar git handle', async () => {
   const manifest = JSON.parse(await fs.readFile(MANIFEST_PATH, 'utf8'));
   assert.equal(manifest.schemaVersion, 1);
-  assert.equal(manifest.id, 'git-worktree');
+  assert.equal(manifest.id, 'agy-git');
   assert.equal(manifest.runtime, 'node');
   assert.equal(manifest.entry, 'sidecars/panel/powertools-slot-provider.mjs');
   assert.deepEqual(manifest.slots, ['overview']);
   assert.deepEqual(manifest.permissions, ['workspace-read', 'workspace-write']);
   assert.deepEqual(manifest.sidecar, {
-    title: 'Git Graph',
+    title: 'agy-git',
     id: 'panel',
     handles: ['git'],
   });
@@ -148,6 +148,8 @@ test('powertools-slot-provider handles render, toggles, picker, open-panel, bran
   const ov = await handler({ id: 1, op: 'render', slot: 'overview', workspacePaths, language: 'zh-CN' });
   assert.equal(ov.ok, true);
   assert.equal(ov.hidden, false);
+  assert.equal(ov.title, 'Git');
+  assert.equal(ov.badge, '未提交 1');
   assert.equal(ov.rows.length, 2);
   assert.equal(ov.rows[0].titleActionId, 'open-panel');
   assert.deepEqual(ov.rows[0].badges, []);
@@ -161,8 +163,12 @@ test('powertools-slot-provider handles render, toggles, picker, open-panel, bran
       assert.ok(act.icon, 'Row actions must include an icon');
     }
   }
-  assert.ok(ov.headerActions.some((a) => a.id === 'open-panel' && a.icon === 'panel'));
-  assert.ok(ov.headerActions.some((a) => a.id === 'batch-commit'));
+  const openPanelHeaderAct = ov.headerActions.find((a) => a.id === 'open-panel');
+  assert.ok(openPanelHeaderAct);
+  assert.equal(openPanelHeaderAct.label, '');
+  assert.equal(openPanelHeaderAct.icon, 'panel');
+  assert.ok(openPanelHeaderAct.tooltip);
+  assert.ok(ov.headerActions.some((a) => a.id === 'batch-commit' && a.label === '提交'));
   assertNoForbiddenDots(ov, 'overview');
 
   const comp = await handler({ id: 2, op: 'render', slot: 'composer', workspacePaths, language: 'zh-CN' });
@@ -222,7 +228,7 @@ test('powertools-slot-provider handles render, toggles, picker, open-panel, bran
     language: 'zh-CN',
   });
   assert.equal(openPanel.ok, true);
-  assert.deepEqual(openPanel.openSidecar, { title: 'Git Graph', sidecarId: 'panel' });
+  assert.deepEqual(openPanel.openSidecar, { title: 'agy-git', sidecarId: 'panel' });
   assert.equal(openPanel.openPath, undefined);
 
   const spoofed = await handler({
@@ -355,11 +361,13 @@ test('powertools-slot-provider NDJSON stdio subprocess round-trip works end-to-e
   const ov = await send({ id: 101, op: 'render', slot: 'overview', workspacePaths: [fx.repoA], language: 'en' });
   assert.equal(ov.ok, true);
   assert.equal(ov.hidden, false);
+  assert.equal(ov.title, 'Git');
+  assert.ok(ov.headerActions.some((a) => a.id === 'open-panel' && a.icon === 'panel' && a.label === ''));
   assert.equal(ov.rows[0].titleActionId, 'open-panel');
 
   const act = await send({ id: 102, op: 'action', slot: 'composer', actionId: 'open-panel', rowId: fx.repoA, workspacePaths: [fx.repoA], language: 'en' });
   assert.equal(act.ok, true);
-  assert.deepEqual(act.openSidecar, { title: 'Git Graph', sidecarId: 'panel' });
+  assert.deepEqual(act.openSidecar, { title: 'agy-git', sidecarId: 'panel' });
 
   child.stdin.end();
 });

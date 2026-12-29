@@ -1,6 +1,6 @@
 {
-  "name": "antigravity-git-worktree",
-  "displayName": "Git Graph",
+  "name": "agy-git",
+  "displayName": "agy-git",
   "version": "0.1.0",
   "description": "VS Code-style Source Control and inline SVG Commit Graph in the Antigravity Auxiliary Pane.",
   "logo": "assets/logo.svg",

@@ -54,7 +54,7 @@ export function resolveSharedHostPrefsPath({ homeDir } = {}) {
   if (!home) {
     return '';
   }
-  return path.join(home, '.gemini', 'antigravity', 'plugin_data', 'antigravity-git-worktree', 'prefs.json');
+  return path.join(home, '.gemini', 'antigravity', 'plugin_data', 'agy-git', 'prefs.json');
 }
 
 /**
@@ -73,7 +73,7 @@ export function resolvePreferencesPath(customPath) {
   if (typeof executableDataDir === 'string' && executableDataDir.trim().length > 0) {
     return path.join(executableDataDir, 'prefs.json');
   }
-  return path.join(os.tmpdir(), 'antigravity-git-worktree-prefs.json');
+  return path.join(os.tmpdir(), 'agy-git-prefs.json');
 }
 
 /**

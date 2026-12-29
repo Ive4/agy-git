@@ -1,13 +1,13 @@
 ﻿<#
 .SYNOPSIS
-    安装、更新或卸载 Antigravity 2.0 "Git Graph" 插件。
-    Install, update, or uninstall the Antigravity 2.0 "Git Graph" plugin.
+    安装、更新或卸载 Antigravity 2.0 "agy-git" 插件。
+    Install, update, or uninstall the Antigravity 2.0 "agy-git" plugin.
 .DESCRIPTION
     默认仅将运行所需文件（plugin.json、assets/、sidecars/panel/）复制到目标插件目录，不修改 config.json。
     Copies only runtime files (plugin.json, assets/, sidecars/panel/) into the target plugin directory without modifying config.json.
 .PARAMETER TargetDir
-    目标插件安装目录（默认：~/.gemini/config/plugins/antigravity-git-worktree）。
-    Target plugin installation directory (default: ~/.gemini/config/plugins/antigravity-git-worktree).
+    目标插件安装目录（默认：~/.gemini/config/plugins/agy-git）。
+    Target plugin installation directory (default: ~/.gemini/config/plugins/agy-git).
 .PARAMETER Link
     创建指向源码仓库的目录联接（Junction），无需管理员权限。
     Create a directory junction pointing to the source repository (no admin privileges required).
@@ -20,7 +20,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$TargetDir = (Join-Path $home '.gemini\config\plugins\antigravity-git-worktree'),
+    [string]$TargetDir = (Join-Path $home '.gemini\config\plugins\agy-git'),
     [switch]$Link,
     [switch]$Uninstall,
     [switch]$NoNative
@@ -118,7 +118,7 @@ function Invoke-WithLockRetry {
             }
 
             if ($attempt -ge $retryDelaysMs.Count) {
-                throw "Cannot modify or remove '$TargetPath' because it is locked by another process. If 'Git Graph' is running in Antigravity, disable it in Antigravity Customizations (or close any terminal using that folder) and retry. Original error: $($inner.Message)"
+                throw "Cannot modify or remove '$TargetPath' because it is locked by another process. If 'agy-git' is running in Antigravity, disable it in Antigravity Customizations (or close any terminal using that folder) and retry. Original error: $($inner.Message)"
             }
 
             [System.Threading.Thread]::Sleep($retryDelaysMs[$attempt])
@@ -501,21 +501,21 @@ function Get-EnablementHint {
 
     if ($RestartedPid -gt 0) {
         return @{
-            Zh = "已自动重启运行中的 `"Git Graph`" Sidecar（PID $RestartedPid），Antigravity 将自动加载新版本，无需手动开关插件（未修改 config.json）。"
-            En = "Automatically restarted the running `"Git Graph`" sidecar (PID $RestartedPid); Antigravity will reload the updated version without toggling the plugin (config.json was not modified)."
+            Zh = "已自动重启运行中的 `"agy-git`" Sidecar（PID $RestartedPid），Antigravity 将自动加载新版本，无需手动开关插件（未修改 config.json）。"
+            En = "Automatically restarted the running `"agy-git`" sidecar (PID $RestartedPid); Antigravity will reload the updated version without toggling the plugin (config.json was not modified)."
         }
     }
 
     if ($IsUpdate) {
         return @{
-            Zh = '下一步：在 Antigravity Customizations 中先关闭再重新开启 "Git Graph"，以重新加载更新后的 Sidecar（未修改 config.json）。'
-            En = 'Next step: In Antigravity Customizations, toggle "Git Graph" off and back on to reload the updated sidecar (config.json was not modified).'
+            Zh = '下一步：在 Antigravity Customizations 中先关闭再重新开启 "agy-git"，以重新加载更新后的 Sidecar（未修改 config.json）。'
+            En = 'Next step: In Antigravity Customizations, toggle "agy-git" off and back on to reload the updated sidecar (config.json was not modified).'
         }
     }
 
     return @{
-        Zh = '下一步：打开 Antigravity Customizations 并启用 "Git Graph"（未修改 config.json）。'
-        En = 'Next step: Open Antigravity Customizations and enable "Git Graph" (config.json was not modified).'
+        Zh = '下一步：打开 Antigravity Customizations 并启用 "agy-git"（未修改 config.json）。'
+        En = 'Next step: Open Antigravity Customizations and enable "agy-git" (config.json was not modified).'
     }
 }
 
@@ -535,17 +535,17 @@ if ($Uninstall) {
         $zhLines = @()
         $enLines = @()
         if ($stoppedPid -gt 0) {
-            $zhLines += "已停止运行中的 `"Git Graph`" Sidecar（PID $stoppedPid）"
-            $enLines += "Stopped running 'Git Graph' sidecar (PID $stoppedPid)"
+            $zhLines += "已停止运行中的 `"agy-git`" Sidecar（PID $stoppedPid）"
+            $enLines += "Stopped running 'agy-git' sidecar (PID $stoppedPid)"
         }
-        $zhLines += "已卸载 `"Git Graph`" (antigravity-git-worktree)：$normalizedTarget"
-        $enLines += "Uninstalled 'Git Graph' (antigravity-git-worktree) from: $normalizedTarget"
+        $zhLines += "已卸载 `"agy-git`"：$normalizedTarget"
+        $enLines += "Uninstalled 'agy-git' from: $normalizedTarget"
         Write-BilingualResult -ZhLines $zhLines -EnLines $enLines
     }
     else {
         Write-BilingualResult `
-            -ZhLines @("未在以下路径检测到已安装的 `"Git Graph`"：$normalizedTarget") `
-            -EnLines @("Plugin 'Git Graph' is not installed at: $normalizedTarget")
+            -ZhLines @("未在以下路径检测到已安装的 `"agy-git`"：$normalizedTarget") `
+            -EnLines @("Plugin 'agy-git' is not installed at: $normalizedTarget")
     }
     exit 0
 }
@@ -652,12 +652,12 @@ if ($Link) {
     $hint = Get-EnablementHint -IsUpdate:$wasAlreadyInstalled -RestartedPid $restartedPid
     Write-BilingualResult `
         -ZhLines @(
-        "已创建 `"Git Graph`" (antigravity-git-worktree) 目录联接（Junction）：$normalizedTarget -> $repoRoot",
+        "已创建 `"agy-git`" 目录联接（Junction）：$normalizedTarget -> $repoRoot",
         $nativeStatus.Zh,
         $hint.Zh
     ) `
         -EnLines @(
-        "Linked 'Git Graph' (antigravity-git-worktree) junction: $normalizedTarget -> $repoRoot",
+        "Linked 'agy-git' junction: $normalizedTarget -> $repoRoot",
         $nativeStatus.En,
         $hint.En
     )
@@ -692,12 +692,12 @@ Remove-UnexpectedChildren -Directory $normalizedTarget -AllowedNames @('plugin.j
 $restartedPid = Stop-SidecarFromRecord -Record $runningSidecar
 $hint = Get-EnablementHint -IsUpdate:$wasAlreadyInstalled -RestartedPid $restartedPid
 if ($wasAlreadyInstalled) {
-    $zhStatus = "已更新 `"Git Graph`" (antigravity-git-worktree)：$normalizedTarget"
-    $enStatus = "Updated 'Git Graph' (antigravity-git-worktree) at: $normalizedTarget"
+    $zhStatus = "已更新 `"agy-git`"：$normalizedTarget"
+    $enStatus = "Updated 'agy-git' at: $normalizedTarget"
 }
 else {
-    $zhStatus = "已将 `"Git Graph`" (antigravity-git-worktree) 安装至：$normalizedTarget"
-    $enStatus = "Installed 'Git Graph' (antigravity-git-worktree) to: $normalizedTarget"
+    $zhStatus = "已将 `"agy-git`" 安装至：$normalizedTarget"
+    $enStatus = "Installed 'agy-git' to: $normalizedTarget"
 }
 Write-BilingualResult `
     -ZhLines @($zhStatus, $nativeStatus.Zh, $hint.Zh) `

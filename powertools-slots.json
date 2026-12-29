@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "git-worktree",
+  "id": "agy-git",
   "displayName": {
-    "zh-CN": "Git 仓库与工作树",
-    "en": "Git Repositories & Worktrees"
+    "zh-CN": "agy-git",
+    "en": "agy-git"
   },
   "description": {
     "zh-CN": "在概览展示多仓库与工作树状态，支持切分支、拉取、推送、一键提交与侧边栏跳转。",
@@ -14,7 +14,7 @@
   "slots": ["overview"],
   "permissions": ["workspace-read", "workspace-write"],
   "sidecar": {
-    "title": "Git Graph",
+    "title": "agy-git",
     "id": "panel",
     "handles": ["git"]
   }

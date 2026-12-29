@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Antigravity 2.0 Git Graph 插件跨平台安装脚本（macOS / Linux）
+# Antigravity 2.0 agy-git 插件跨平台安装脚本（macOS / Linux）
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd -P)"
 
-TARGET_DIR="${HOME}/.gemini/config/plugins/antigravity-git-worktree"
+TARGET_DIR="${HOME}/.gemini/config/plugins/agy-git"
 MODE="copy"
 SKIP_NATIVE="${AG_SKIP_NATIVE_BUILD:-0}"
 
@@ -16,7 +16,7 @@ usage() {
 
 选项:
   --target-dir <目录>  目标插件安装目录
-                       (默认: ~/.gemini/config/plugins/antigravity-git-worktree)
+                       (默认: ~/.gemini/config/plugins/agy-git)
   --link               创建指向源码仓库的符号链接
   --uninstall          安全移除已安装的目录或符号链接
   --no-native          跳过可选 Rust 只读加速引擎安装/编译（亦可设 AG_SKIP_NATIVE_BUILD=1）
@@ -26,7 +26,7 @@ Usage: install.sh [--target-dir <dir>] [--link | --uninstall] [--no-native] [-h|
 
 Options:
   --target-dir <dir>  Target plugin installation directory
-                      (default: ~/.gemini/config/plugins/antigravity-git-worktree)
+                      (default: ~/.gemini/config/plugins/agy-git)
   --link              Create a symbolic link to the source repository
   --uninstall         Safely remove the installed directory or symbolic link
   --no-native         Skip optional Rust read-only accelerator setup (or set AG_SKIP_NATIVE_BUILD=1)
@@ -251,14 +251,14 @@ print_install_summary() {
   local zh_hint en_hint
 
   if [ -n "$restarted_pid" ]; then
-    zh_hint="已自动重启运行中的 \"Git Graph\" Sidecar（PID ${restarted_pid}），Antigravity 将自动加载新版本，无需手动开关插件（未修改 config.json）。"
-    en_hint="Automatically restarted the running \"Git Graph\" sidecar (PID ${restarted_pid}); Antigravity will reload the updated version without toggling the plugin (config.json was not modified)."
+    zh_hint="已自动重启运行中的 \"agy-git\" Sidecar（PID ${restarted_pid}），Antigravity 将自动加载新版本，无需手动开关插件（未修改 config.json）。"
+    en_hint="Automatically restarted the running \"agy-git\" sidecar (PID ${restarted_pid}); Antigravity will reload the updated version without toggling the plugin (config.json was not modified)."
   elif [ "$is_update" -eq 1 ]; then
-    zh_hint='下一步：在 Antigravity Customizations 中先关闭再重新开启 "Git Graph"，以重新加载更新后的 Sidecar（未修改 config.json）。'
-    en_hint='Next step: In Antigravity Customizations, toggle "Git Graph" off and back on to reload the updated sidecar (config.json was not modified).'
+    zh_hint='下一步：在 Antigravity Customizations 中先关闭再重新开启 "agy-git"，以重新加载更新后的 Sidecar（未修改 config.json）。'
+    en_hint='Next step: In Antigravity Customizations, toggle "agy-git" off and back on to reload the updated sidecar (config.json was not modified).'
   else
-    zh_hint='下一步：打开 Antigravity Customizations 并启用 "Git Graph"（未修改 config.json）。'
-    en_hint='Next step: Open Antigravity Customizations and enable "Git Graph" (config.json was not modified).'
+    zh_hint='下一步：打开 Antigravity Customizations 并启用 "agy-git"（未修改 config.json）。'
+    en_hint='Next step: Open Antigravity Customizations and enable "agy-git" (config.json was not modified).'
   fi
 
   printf '%s\n%s\n\n%s\n%s\n' "$zh_status" "$zh_hint" "$en_status" "$en_hint"
@@ -274,19 +274,19 @@ if [ "$MODE" = "uninstall" ]; then
     remove_target_safely "$NORMALIZED_TARGET"
     if [ -n "$STOPPED_PID" ]; then
       printf '%s\n%s\n\n%s\n%s\n' \
-        "已停止运行中的 \"Git Graph\" Sidecar（PID ${STOPPED_PID}）" \
-        "已卸载 \"Git Graph\" (antigravity-git-worktree)：${NORMALIZED_TARGET}" \
-        "Stopped running 'Git Graph' sidecar (PID ${STOPPED_PID})" \
-        "Uninstalled 'Git Graph' (antigravity-git-worktree) from: ${NORMALIZED_TARGET}"
+        "已停止运行中的 \"agy-git\" Sidecar（PID ${STOPPED_PID}）" \
+        "已卸载 \"agy-git\"：${NORMALIZED_TARGET}" \
+        "Stopped running 'agy-git' sidecar (PID ${STOPPED_PID})" \
+        "Uninstalled 'agy-git' from: ${NORMALIZED_TARGET}"
     else
       printf '%s\n\n%s\n' \
-        "已卸载 \"Git Graph\" (antigravity-git-worktree)：${NORMALIZED_TARGET}" \
-        "Uninstalled 'Git Graph' (antigravity-git-worktree) from: ${NORMALIZED_TARGET}"
+        "已卸载 \"agy-git\"：${NORMALIZED_TARGET}" \
+        "Uninstalled 'agy-git' from: ${NORMALIZED_TARGET}"
     fi
   else
     printf '%s\n\n%s\n' \
-      "未在以下路径检测到已安装的 \"Git Graph\"：${NORMALIZED_TARGET}" \
-      "Plugin 'Git Graph' is not installed at: ${NORMALIZED_TARGET}"
+      "未在以下路径检测到已安装的 \"agy-git\"：${NORMALIZED_TARGET}" \
+      "Plugin 'agy-git' is not installed at: ${NORMALIZED_TARGET}"
   fi
   exit 0
 fi
@@ -381,8 +381,8 @@ if [ "$MODE" = "link" ]; then
   provision_native_engine "$REPO_ROOT"
   RESTARTED_PID="$(stop_sidecar_pid "$RUNNING_PID" "${NORMALIZED_TARGET}/.sidecar.pid")"
   print_install_summary \
-    "已创建 \"Git Graph\" (antigravity-git-worktree) 符号链接：${NORMALIZED_TARGET} -> ${REPO_ROOT}${NATIVE_STATUS_ZH:+$'\n'$NATIVE_STATUS_ZH}" \
-    "Linked 'Git Graph' (antigravity-git-worktree) symlink: ${NORMALIZED_TARGET} -> ${REPO_ROOT}${NATIVE_STATUS_EN:+$'\n'$NATIVE_STATUS_EN}" \
+    "已创建 \"agy-git\" 符号链接：${NORMALIZED_TARGET} -> ${REPO_ROOT}${NATIVE_STATUS_ZH:+$'\n'$NATIVE_STATUS_ZH}" \
+    "Linked 'agy-git' symlink: ${NORMALIZED_TARGET} -> ${REPO_ROOT}${NATIVE_STATUS_EN:+$'\n'$NATIVE_STATUS_EN}" \
     "$WAS_ALREADY_INSTALLED" \
     "$RESTARTED_PID"
   exit 0
@@ -400,14 +400,14 @@ provision_native_engine "$NORMALIZED_TARGET"
 RESTARTED_PID="$(stop_sidecar_pid "$RUNNING_PID" "${NORMALIZED_TARGET}/.sidecar.pid")"
 if [ "$WAS_ALREADY_INSTALLED" -eq 1 ]; then
   print_install_summary \
-    "已更新 \"Git Graph\" (antigravity-git-worktree)：${NORMALIZED_TARGET}${NATIVE_STATUS_ZH:+$'\n'$NATIVE_STATUS_ZH}" \
-    "Updated 'Git Graph' (antigravity-git-worktree) at: ${NORMALIZED_TARGET}${NATIVE_STATUS_EN:+$'\n'$NATIVE_STATUS_EN}" \
+    "已更新 \"agy-git\"：${NORMALIZED_TARGET}${NATIVE_STATUS_ZH:+$'\n'$NATIVE_STATUS_ZH}" \
+    "Updated 'agy-git' at: ${NORMALIZED_TARGET}${NATIVE_STATUS_EN:+$'\n'$NATIVE_STATUS_EN}" \
     1 \
     "$RESTARTED_PID"
 else
   print_install_summary \
-    "已将 \"Git Graph\" (antigravity-git-worktree) 安装至：${NORMALIZED_TARGET}${NATIVE_STATUS_ZH:+$'\n'$NATIVE_STATUS_ZH}" \
-    "Installed 'Git Graph' (antigravity-git-worktree) to: ${NORMALIZED_TARGET}${NATIVE_STATUS_EN:+$'\n'$NATIVE_STATUS_EN}" \
+    "已将 \"agy-git\" 安装至：${NORMALIZED_TARGET}${NATIVE_STATUS_ZH:+$'\n'$NATIVE_STATUS_ZH}" \
+    "Installed 'agy-git' to: ${NORMALIZED_TARGET}${NATIVE_STATUS_EN:+$'\n'$NATIVE_STATUS_EN}" \
     0 \
     "$RESTARTED_PID"
 fi
