@@ -12,7 +12,7 @@
 </p>
 
 <p>
-  <a href="./plugin.json"><img src="https://img.shields.io/badge/version-0.1.0-3794ff?style=flat-square" alt="Version 0.1.0" /></a>
+  <a href="./plugin.json"><img src="https://img.shields.io/badge/version-0.2.0-3794ff?style=flat-square" alt="Version 0.2.0" /></a>
   <a href="./sidecars/panel/package.json"><img src="https://img.shields.io/badge/node-%E2%89%A520-339933?style=flat-square" alt="Node.js 20+" /></a>
   <a href="./docs/adr/0002-zero-build-esm-and-svg-graph.md"><img src="https://img.shields.io/badge/runtime%20deps-0-6e7681?style=flat-square" alt="Zero runtime dependencies" /></a>
   <a href="./native/git-read-engine/Cargo.toml"><img src="https://img.shields.io/badge/Rust%20gix-optional-dea584?style=flat-square" alt="Optional Rust gix read-only accelerator" /></a>
@@ -301,7 +301,7 @@ To keep the narrow Auxiliary Pane safe, lightweight, and predictable, the follow
 
 ## Project Status & Development
 
-**Status:** `v0.1.0` — Complete compact Git & Worktree workbench with multi-repo health overview & Quick Peek, ignore management, auto-generated & batch commits, optional Rust (`gix`) read-only acceleration, in-panel self-updates, and Companion UI Slots v1 integration, backed by unit, real multi-Worktree integration, and headless browser E2E tests.
+**Status:** `v0.2.0` — Complete compact Git & Worktree workbench with multi-repo health overview & Quick Peek, ignore management, auto-generated & batch commits, optional Rust (`gix`) read-only acceleration, in-panel self-updates, and Companion UI Slots v1 integration, backed by unit, real multi-Worktree integration, and headless browser E2E tests.
 
 <details>
 <summary>Run tests (Node tests require zero npm install)</summary>

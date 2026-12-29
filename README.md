@@ -12,7 +12,7 @@
 </p>
 
 <p>
-  <a href="./plugin.json"><img src="https://img.shields.io/badge/version-0.1.0-3794ff?style=flat-square" alt="版本 0.1.0" /></a>
+  <a href="./plugin.json"><img src="https://img.shields.io/badge/version-0.2.0-3794ff?style=flat-square" alt="版本 0.2.0" /></a>
   <a href="./sidecars/panel/package.json"><img src="https://img.shields.io/badge/node-%E2%89%A520-339933?style=flat-square" alt="Node.js 20 及以上" /></a>
   <a href="./docs/adr/0002-zero-build-esm-and-svg-graph.md"><img src="https://img.shields.io/badge/runtime%20deps-0-6e7681?style=flat-square" alt="零运行时依赖" /></a>
   <a href="./native/git-read-engine/Cargo.toml"><img src="https://img.shields.io/badge/Rust%20gix-optional-dea584?style=flat-square" alt="可选 Rust gix 只读加速引擎" /></a>
@@ -301,7 +301,7 @@ node sidecars/panel/main.mjs /path/to/repo-a /path/to/repo-b
 
 ## 项目状态与开发
 
-**当前状态：** `v0.1.0` — 包含完整 Git & Worktree 紧凑工作台、多仓态势与 Quick Peek、忽略管理、智能提交与批量提交、可选 Rust（`gix`）只读加速、面板内自更新以及 Companion UI Slots v1 联动；配套单元测试、真实多 Worktree 后端集成测试与无头浏览器端到端测试。
+**当前状态：** `v0.2.0` — 包含完整 Git & Worktree 紧凑工作台、多仓态势与 Quick Peek、忽略管理、智能提交与批量提交、可选 Rust（`gix`）只读加速、面板内自更新以及 Companion UI Slots v1 联动；配套单元测试、真实多 Worktree 后端集成测试与无头浏览器端到端测试。
 
 <details>
 <summary>运行测试（Node 测试无需 npm install）</summary>

@@ -110,7 +110,8 @@ test('plugin-updater: assertSafeBundleRelativePath strictly enforces runtime whi
 });
 
 test('plugin-updater: collect, encode, decode round-trip with version override and corruption rejections', () => {
-  const files = collectRuntimeBundleFiles(REPO_ROOT, { versionOverride: '0.2.0' });
+  const diskVersionBefore = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8')).version;
+  const files = collectRuntimeBundleFiles(REPO_ROOT, { versionOverride: '9.9.9' });
   const paths = new Set(files.map((f) => f.path));
   assert.ok(paths.has('plugin.json'));
   assert.ok(paths.has('powertools-slots.json'));
@@ -121,27 +122,27 @@ test('plugin-updater: collect, encode, decode round-trip with version override a
   assert.ok(![...paths].some((p) => p.startsWith('sidecars/panel/bin/')));
   assert.ok(![...paths].some((p) => p.startsWith('tests/') || p.startsWith('docs/') || p.startsWith('scripts/')));
 
-  const encoded = encodeReleaseBundle({ version: '0.2.0', files, createdAt: '2026-12-26T00:00:00.000Z' });
-  assert.equal(encoded.fileName, `${PLUGIN_NAME}-v0.2.0.bundle.gz`);
+  const encoded = encodeReleaseBundle({ version: '9.9.9', files, createdAt: '2026-12-26T00:00:00.000Z' });
+  assert.equal(encoded.fileName, `${PLUGIN_NAME}-v9.9.9.bundle.gz`);
 
   const decoded = decodeAndValidateReleaseBundle(encoded.bundleBuffer, {
-    expectedVersion: '0.2.0',
+    expectedVersion: '9.9.9',
     expectedSha256: encoded.sha256,
   });
-  assert.equal(decoded.version, '0.2.0');
+  assert.equal(decoded.version, '9.9.9');
   const manifest = JSON.parse(decoded.files.find((f) => f.path === 'plugin.json').buffer.toString('utf8'));
-  assert.equal(manifest.version, '0.2.0');
+  assert.equal(manifest.version, '9.9.9');
   assert.equal(manifest.repository, 'https://github.com/Ive4/agy-git');
   const panelPkg = JSON.parse(decoded.files.find((f) => f.path === 'sidecars/panel/package.json').buffer.toString('utf8'));
-  assert.equal(panelPkg.version, '0.2.0');
+  assert.equal(panelPkg.version, '9.9.9');
 
-  // Verify real repo plugin.json on disk stayed untouched at 0.1.0
+  // Verify real repo plugin.json on disk stayed untouched
   const diskManifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8'));
-  assert.equal(diskManifest.version, '0.1.0');
+  assert.equal(diskManifest.version, diskVersionBefore);
 
   // Wrong outer SHA-256 rejected before gunzip
   assert.throws(() => decodeAndValidateReleaseBundle(encoded.bundleBuffer, {
-    expectedVersion: '0.2.0',
+    expectedVersion: '9.9.9',
     expectedSha256: '0'.repeat(64),
   }));
 
@@ -149,11 +150,11 @@ test('plugin-updater: collect, encode, decode round-trip with version override a
   const strippedPayload = {
     formatVersion: PLUGIN_UPDATE_BUNDLE_FORMAT_VERSION,
     name: PLUGIN_NAME,
-    version: '0.2.0',
+    version: '9.9.9',
     files: files.filter((f) => f.path !== 'sidecars/panel/main.mjs'),
   };
   const strippedGz = zlib.gzipSync(Buffer.from(JSON.stringify(strippedPayload), 'utf8'));
-  assert.throws(() => decodeAndValidateReleaseBundle(strippedGz, { expectedVersion: '0.2.0' }));
+  assert.throws(() => decodeAndValidateReleaseBundle(strippedGz, { expectedVersion: '9.9.9' }));
 
   // Per-file SHA-256 mismatch rejected
   const tamperedFiles = files.map((f) => (
@@ -162,10 +163,10 @@ test('plugin-updater: collect, encode, decode round-trip with version override a
   const tamperedGz = zlib.gzipSync(Buffer.from(JSON.stringify({
     formatVersion: PLUGIN_UPDATE_BUNDLE_FORMAT_VERSION,
     name: PLUGIN_NAME,
-    version: '0.2.0',
+    version: '9.9.9',
     files: tamperedFiles,
   }), 'utf8'));
-  assert.throws(() => decodeAndValidateReleaseBundle(tamperedGz, { expectedVersion: '0.2.0' }));
+  assert.throws(() => decodeAndValidateReleaseBundle(tamperedGz, { expectedVersion: '9.9.9' }));
 });
 
 test('header-view: describeHeaderState covers all pluginUpdateCard states cleanly', () => {

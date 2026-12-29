@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createSlotProviderHandler } from '../../sidecars/panel/powertools-slot-provider.mjs';
 import { startStandaloneServer } from '../../sidecars/panel/main.mjs';
-import { toFileUri } from '../../sidecars/panel/backend/discovery.mjs';
+import { toFileUri, toPathKey } from '../../sidecars/panel/backend/discovery.mjs';
 import { readFreshHostFocusRequest, resolveSharedHostFocusPath } from '../../sidecars/panel/backend/host-focus.mjs';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -48,7 +48,7 @@ function assertNoForbiddenDots(value, label) {
 }
 
 async function createMultiRepoFixture() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agw-slots-int-'));
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'agw-slots-int-')));
   const bareA = path.join(root, 'remote-a.git');
   const bareB = path.join(root, 'remote-b.git');
   const repoA = path.join(root, 'repo-a');
@@ -292,7 +292,7 @@ test('powertools-slot-provider handles render, toggles, picker, open-panel, bran
   });
   assert.equal(pulled.ok, true);
   const remoteFile = await fs.readFile(path.join(fx.repoB, 'remote.txt'), 'utf8');
-  assert.equal(remoteFile, 'from remote\n');
+  assert.equal(remoteFile.replace(/\r\n/g, '\n'), 'from remote\n');
 
   // 8. batch-commit commits dirty repoB
   await fs.writeFile(path.join(fx.repoB, 'batch.txt'), 'hello\n', 'utf8');
@@ -431,17 +431,17 @@ test('open-panel focus handoff selects clicked repo on cold load, wakes warm eve
   assert.equal(openRes1.ok, true);
   const focus1 = await readFreshHostFocusRequest({ filePath: focusFilePath });
   assert.ok(focus1?.nonce);
-  assert.equal(focus1.worktreePath, fx.repoB);
+  assert.equal(toPathKey(focus1.worktreePath), toPathKey(fx.repoB));
 
   // 2. Cold /api/snapshot selects repoB and returns hostFocusApplied + hostFocusNonce
   const coldSnap = await postApi('/api/snapshot', { workspaceUris, allowCached: true });
-  assert.equal(coldSnap.activeRepo.worktreePath, fx.repoB);
+  assert.equal(toPathKey(coldSnap.activeRepo.worktreePath), toPathKey(fx.repoB));
   assert.equal(coldSnap.hostFocusNonce, focus1.nonce);
   assert.equal(coldSnap.hostFocusApplied?.repoId, coldSnap.activeRepo.id);
 
   // Manual switch back to repoA with lastHostFocusNonce stays on repoA
-  const repoASummary = coldSnap.repositories.find((r) => r.worktreePath === fx.repoA);
-  const repoBSummary = coldSnap.repositories.find((r) => r.worktreePath === fx.repoB);
+  const repoASummary = coldSnap.repositories.find((r) => toPathKey(r.worktreePath) === toPathKey(fx.repoA));
+  const repoBSummary = coldSnap.repositories.find((r) => toPathKey(r.worktreePath) === toPathKey(fx.repoB));
   assert.ok(repoASummary && repoBSummary);
   const manualSnap = await postApi('/api/snapshot', {
     workspaceUris,
@@ -466,7 +466,7 @@ test('open-panel focus handoff selects clicked repo on cold load, wakes warm eve
   assert.equal(openRes2.ok, true);
   const focus2 = await readFreshHostFocusRequest({ filePath: focusFilePath });
   assert.ok(focus2?.nonce && focus2.nonce !== focus1.nonce);
-  assert.equal(focus2.worktreePath, fx.repoB);
+  assert.equal(toPathKey(focus2.worktreePath), toPathKey(fx.repoB));
 
   const waitRes = await postApi('/api/events/wait', {
     workspaceKey: manualSnap.workspaceKey,
@@ -501,7 +501,7 @@ test('open-panel focus handoff selects clicked repo on cold load, wakes warm eve
     workspaceUris: [toFileUri(repoC)],
     allowCached: true,
   });
-  assert.equal(unrelatedSnap.activeRepo.worktreePath, repoC);
+  assert.equal(toPathKey(unrelatedSnap.activeRepo.worktreePath), toPathKey(repoC));
   assert.equal(unrelatedSnap.hostFocusNonce, focus2.nonce);
   assert.equal(unrelatedSnap.hostFocusApplied, undefined);
 });

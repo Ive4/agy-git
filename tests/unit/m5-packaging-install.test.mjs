@@ -269,7 +269,7 @@ test("plugin.json matches spec 8.1 and has no UTF-8 BOM", () => {
   assert.equal(manifest.name, "agy-git");
   assert.equal(manifest.displayName, "agy-git");
   assert.match(manifest.version, /^\d+\.\d+\.\d+/);
-  assert.equal(manifest.version, "0.1.0");
+  assert.equal(manifest.version, "0.2.0");
   assert.equal(
     manifest.description,
     "VS Code-style Source Control and inline SVG Commit Graph in the Antigravity Auxiliary Pane.",

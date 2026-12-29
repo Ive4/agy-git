@@ -1,7 +1,7 @@
 {
   "name": "agy-git",
   "displayName": "agy-git",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "VS Code-style Source Control and inline SVG Commit Graph in the Antigravity Auxiliary Pane.",
   "logo": "assets/logo.svg",
   "repository": "https://github.com/Ive4/agy-git",
