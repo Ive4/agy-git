@@ -84,6 +84,7 @@ function summarizeOverviews(overviews) {
   let unpublishedRepos = 0;
   let cleanRepos = 0;
   let pullableRepos = 0;
+  let pullableBehindRepos = 0;
   let pushableRepos = 0;
   let committableRepos = 0;
 
@@ -98,14 +99,15 @@ function summarizeOverviews(overviews) {
     conflictedFiles += c;
     dirtyFiles += d;
     if (d > 0) dirtyRepos += 1;
-    if (d > 0 && c === 0) committableRepos += 1;
+    if (!ov.error && d > 0 && c === 0) committableRepos += 1;
     ahead += ah;
     behind += bh;
     if (ah > 0) aheadRepos += 1;
     if (bh > 0) behindRepos += 1;
     if (!ov.isDetached && !hasUpstream) unpublishedRepos += 1;
     if (hasUpstream && c === 0) pullableRepos += 1;
-    if (!ov.isDetached && c === 0 && (ah > 0 || !hasUpstream)) pushableRepos += 1;
+    if (!ov.error && hasUpstream && bh > 0 && c === 0) pullableBehindRepos += 1;
+    if (!ov.error && !ov.isDetached && c === 0 && (ah > 0 || !hasUpstream)) pushableRepos += 1;
     if (c === 0 && d === 0 && hasUpstream && ah === 0 && bh === 0) cleanRepos += 1;
   }
 
@@ -121,6 +123,7 @@ function summarizeOverviews(overviews) {
     behindRepos,
     unpublishedRepos,
     pullableRepos,
+    pullableBehindRepos,
     pushableRepos,
     cleanRepos,
   };
@@ -250,51 +253,64 @@ function buildRowActions(ov, prefs, isZh) {
 }
 
 function buildHeaderActions(summary, prefs, isZh, { includeRefresh = true } = {}) {
-  const actions = [];
+  const quickActions = [];
   if (prefs.hostQuickActionsEnabled) {
     if (summary.committableRepos > 0) {
-      actions.push({
+      quickActions.push({
         id: 'batch-commit',
         label: isZh
           ? (summary.committableRepos > 1 ? `提交 ${summary.committableRepos}` : '提交')
           : (summary.committableRepos > 1 ? `Commit ${summary.committableRepos}` : 'Commit'),
         icon: 'commit',
         tone: 'active',
-        tooltip: isZh ? '暂存所有变动仓库并自动生成提交说明' : 'Stage and commit all dirty repos with auto-generated messages',
+        tooltip: summary.committableRepos > 1
+          ? (isZh ? '暂存所有变动仓库并自动生成提交说明' : 'Stage and commit all dirty repos with auto-generated messages')
+          : (isZh ? '暂存全部改动并自动生成提交说明' : 'Stage all changes and commit with an auto-generated message'),
       });
     }
-    if (summary.behindRepos > 1) {
-      actions.push({
+    if (summary.pullableBehindRepos > 0) {
+      quickActions.push({
         id: 'pull-all',
         label: isZh ? '拉取' : 'Pull',
         icon: 'pull',
-        tooltip: isZh ? '拉取所有落后于远端的仓库' : 'Pull all repositories behind upstream',
+        tooltip: summary.pullableBehindRepos > 1
+          ? (isZh ? '拉取所有落后于远端的仓库' : 'Pull all repositories behind upstream')
+          : (isZh ? '拉取远端更新' : 'Pull remote updates'),
       });
     }
-    if (summary.pushableRepos > 1) {
-      actions.push({
+    if (summary.pushableRepos > 0) {
+      const highlightPush = summary.committableRepos === 0 && summary.ahead > 0;
+      quickActions.push({
         id: 'push-all',
         label: isZh ? '推送' : 'Push',
         icon: 'push',
-        tooltip: isZh ? '推送所有存在待提交或未发布分支的仓库' : 'Push all ahead or unpublished repositories',
+        ...(highlightPush ? { tone: 'active' } : {}),
+        tooltip: summary.pushableRepos > 1
+          ? (isZh ? '推送所有待推送或未发布分支的仓库' : 'Push all ahead or unpublished repositories')
+          : (summary.ahead > 0
+            ? (isZh ? '推送提交到远端' : 'Push commits to remote')
+            : (isZh ? '发布分支并推送到远端' : 'Publish branch and push to remote')),
       });
     }
   }
+  const utilityActions = [];
   if (includeRefresh) {
-    actions.push({
+    utilityActions.push({
       id: 'open-panel',
       label: '',
       icon: 'panel',
       tooltip: isZh ? '打开 agy-git 面板' : 'Open agy-git panel',
     });
-    actions.push({
+    utilityActions.push({
       id: 'refresh',
       label: '',
       icon: 'refresh',
       tooltip: isZh ? '刷新并拉取远端状态' : 'Refresh & fetch remote status',
     });
   }
-  return actions;
+  // Powertools v1 caps overview headerActions at 4 items; preserve utility buttons.
+  const maxQuick = Math.max(0, 4 - utilityActions.length);
+  return [...quickActions.slice(0, maxQuick), ...utilityActions];
 }
 
 function formatErrorMessage(err, fallback) {
@@ -597,7 +613,7 @@ export function createSlotProviderHandler(deps = {}) {
 
           for (const repo of repos) {
             const ov = ovById.get(repo.id);
-            if (!ov || ov.isBare || ov.hasConflict) continue;
+            if (!ov || ov.isBare || ov.error || ov.hasConflict || (ov.conflictedCount || 0) > 0) continue;
             if (actionId === 'pull-all') {
               if (!ov.upstream || (ov.behind || 0) <= 0) continue;
               try {

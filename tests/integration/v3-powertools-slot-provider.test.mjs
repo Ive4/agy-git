@@ -506,3 +506,104 @@ test('open-panel focus handoff selects clicked repo on cold load, wakes warm eve
   assert.equal(unrelatedSnap.hostFocusApplied, undefined);
 });
 
+test('single-repo overview header shows push after commit, pull when behind, publish when unpublished, and caps actions at 4 preserving open-panel and refresh', async (t) => {
+  const fx = await createMultiRepoFixture();
+  t.after(fx.cleanup);
+
+  const handler = createSlotProviderHandler({ prefsPath: fx.prefsPath, rustEngine: null });
+
+  // 1. Single-repo dirty (repoA): shows batch-commit, no push-all
+  const dirtyOv = await handler({ id: 301, op: 'render', slot: 'overview', workspacePaths: [fx.repoA], language: 'zh-CN' });
+  assert.equal(dirtyOv.ok, true);
+  assert.ok(dirtyOv.headerActions.some((a) => a.id === 'batch-commit' && a.label === '提交' && a.tone === 'active'));
+  assert.equal(dirtyOv.headerActions.some((a) => a.id === 'push-all'), false);
+  assert.ok(dirtyOv.headerActions.some((a) => a.id === 'open-panel'));
+  assert.ok(dirtyOv.headerActions.some((a) => a.id === 'refresh'));
+  assertNoForbiddenDots(dirtyOv, 'single-repo dirty');
+
+  // 2. Commit single repo via batch-commit -> re-render shows active push-all, no batch-commit
+  const committed = await handler({ id: 302, op: 'action', slot: 'overview', actionId: 'batch-commit', workspacePaths: [fx.repoA], language: 'zh-CN' });
+  assert.equal(committed.ok, true);
+
+  const aheadOv = await handler({ id: 303, op: 'render', slot: 'overview', workspacePaths: [fx.repoA], language: 'zh-CN' });
+  assert.equal(aheadOv.ok, true);
+  assert.equal(aheadOv.headerActions.some((a) => a.id === 'batch-commit'), false);
+  const pushAct = aheadOv.headerActions.find((a) => a.id === 'push-all');
+  assert.ok(pushAct, 'expected push-all header action after committing in single-repo mode');
+  assert.equal(pushAct.label, '推送');
+  assert.equal(pushAct.icon, 'push');
+  assert.equal(pushAct.tone, 'active');
+  assert.ok(aheadOv.headerActions.some((a) => a.id === 'open-panel'));
+  assert.ok(aheadOv.headerActions.some((a) => a.id === 'refresh'));
+  assertNoForbiddenDots(aheadOv, 'single-repo ahead');
+
+  // 3. Push via push-all -> clears push-all from header
+  const pushed = await handler({ id: 304, op: 'action', slot: 'overview', actionId: 'push-all', workspacePaths: [fx.repoA], language: 'zh-CN' });
+  assert.equal(pushed.ok, true);
+
+  const syncedOv = await handler({ id: 305, op: 'render', slot: 'overview', workspacePaths: [fx.repoA], language: 'zh-CN' });
+  assert.equal(syncedOv.headerActions.some((a) => a.id === 'push-all'), false);
+  assert.equal(syncedOv.headerActions.some((a) => a.id === 'batch-commit'), false);
+  assert.equal(syncedOv.headerActions.some((a) => a.id === 'pull-all'), false);
+
+  // 4. Single-repo behind (repoB): shows pull-all, executing clears it
+  const behindOv = await handler({ id: 306, op: 'render', slot: 'overview', workspacePaths: [fx.repoB], language: 'zh-CN' });
+  assert.equal(behindOv.ok, true);
+  const pullAct = behindOv.headerActions.find((a) => a.id === 'pull-all');
+  assert.ok(pullAct, 'expected pull-all header action when single repo is behind');
+  assert.equal(pullAct.label, '拉取');
+  assert.equal(pullAct.icon, 'pull');
+  assertNoForbiddenDots(behindOv, 'single-repo behind');
+
+  const pulled = await handler({ id: 307, op: 'action', slot: 'overview', actionId: 'pull-all', workspacePaths: [fx.repoB], language: 'zh-CN' });
+  assert.equal(pulled.ok, true);
+  const afterPullOv = await handler({ id: 308, op: 'render', slot: 'overview', workspacePaths: [fx.repoB], language: 'zh-CN' });
+  assert.equal(afterPullOv.headerActions.some((a) => a.id === 'pull-all'), false);
+
+  // 5. Single-repo unpublished local branch: shows neutral push-all (no tone)
+  git(fx.repoA, ['checkout', '-b', 'local-only']);
+  const unpubOv = await handler({ id: 309, op: 'render', slot: 'overview', workspacePaths: [fx.repoA], language: 'zh-CN' });
+  const unpubPush = unpubOv.headerActions.find((a) => a.id === 'push-all');
+  assert.ok(unpubPush, 'expected push-all header action for unpublished branch');
+  assert.equal(unpubPush.label, '推送');
+  assert.equal(unpubPush.tone, undefined);
+  assertNoForbiddenDots(unpubOv, 'single-repo unpublished');
+
+  // 6. Combined dirty + behind + ahead workspace caps headerActions at 4 and keeps open-panel + refresh
+  const capHandler = createSlotProviderHandler({
+    prefsPath: fx.prefsPath,
+    rustEngine: null,
+    discoverRepositories: async () => ([
+      { id: 'r1', name: 'r1', worktreePath: fx.repoA, gitCommonDir: path.join(fx.repoA, '.git'), gitDir: path.join(fx.repoA, '.git'), isBare: false },
+    ]),
+    queryReposOverview: async () => ({
+      repos: [{
+        id: 'r1',
+        name: 'r1',
+        worktreePath: fx.repoA,
+        isBare: false,
+        branch: 'main',
+        isDetached: false,
+        upstream: 'origin/main',
+        ahead: 2,
+        behind: 3,
+        dirtyCount: 1,
+        conflictedCount: 0,
+        stagedCount: 0,
+        unstagedCount: 1,
+        untrackedCount: 0,
+        hasConflict: false,
+        error: null,
+      }],
+    }),
+  });
+  const cappedOv = await capHandler({ id: 310, op: 'render', slot: 'overview', workspacePaths: [fx.repoA], language: 'zh-CN' });
+  assert.equal(cappedOv.ok, true);
+  assert.ok(cappedOv.headerActions.length <= 4, `expected <= 4 headerActions, got ${cappedOv.headerActions.length}`);
+  assert.deepEqual(
+    cappedOv.headerActions.map((a) => a.id),
+    ['batch-commit', 'pull-all', 'open-panel', 'refresh'],
+  );
+  assertNoForbiddenDots(cappedOv, 'capped headerActions');
+});
+
