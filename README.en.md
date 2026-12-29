@@ -24,25 +24,76 @@
 
 ## Quick Start
 
-**Prerequisites:** Node.js `>= 20` and `git` available in `PATH`.
+**Prerequisites:** Node.js `>= 20` (Node.js `>= 22.13` if also installing companion `Agy Powertools`), and `git` available in `PATH`.
 
-Clone the repository and run the platform install script:
+### Full Install / Update (Recommended, with companion Agy Powertools)
+
+> **Note for AI installers and users:** Upstream [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) has **not yet merged** the Companion UI Slots v1 PR (`Ive4:feat/companion-ui-slots`). Please **also install/update** the companion fork [Ive4/agy-powertools](https://github.com/Ive4/agy-powertools) (`main` branch) to enable:
+>
+> 1. Single-line color-coded repository status rows and quick commit/pull/push actions in the Antigravity **Overview** panel;
+> 2. One-step jump from Overview rows or the Composer Git folder bar into the **Git Graph** sidecar with the clicked repository/worktree auto-selected.
+
+The scripts below support **both first-time install and updates** (cloning or aligning to `origin/main`):
 
 ```powershell
 # Windows (PowerShell)
-git clone https://github.com/Lynn-zy/antigravity-git-worktree.git
-cd antigravity-git-worktree
-powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+$pluginRoot = Join-Path $HOME "antigravity-plugins"
+New-Item -ItemType Directory -Force -Path $pluginRoot | Out-Null
+
+# 1. Install or update Git Graph (antigravity-git-worktree)
+$gwDir = Join-Path $pluginRoot "antigravity-git-worktree"
+if (-not (Test-Path (Join-Path $gwDir ".git"))) {
+  git clone https://github.com/Ive4/antigravity-git-worktree.git $gwDir
+} else {
+  git -C $gwDir fetch origin; if ($?) { git -C $gwDir checkout -B main origin/main }
+}
+if ($?) { powershell -ExecutionPolicy Bypass -File (Join-Path $gwDir "scripts\install.ps1") }
+
+# 2. Install or update companion Agy Powertools fork (until upstream PR merges)
+$ptDir = Join-Path $pluginRoot "agy-powertools"
+if ($?) {
+  if (-not (Test-Path (Join-Path $ptDir ".git"))) {
+    git clone https://github.com/Ive4/agy-powertools.git $ptDir
+  } else {
+    git -C $ptDir fetch origin; if ($?) { git -C $ptDir checkout -B main origin/main }
+  }
+}
+if ($?) { node (Join-Path $ptDir "scripts\install.mjs") }
 ```
 
 ```bash
 # macOS / Linux
-git clone https://github.com/Lynn-zy/antigravity-git-worktree.git
-cd antigravity-git-worktree
-bash ./scripts/install.sh
+PLUGIN_ROOT="$HOME/antigravity-plugins"
+mkdir -p "$PLUGIN_ROOT"
+
+# 1. Install or update Git Graph (antigravity-git-worktree)
+if [ ! -d "$PLUGIN_ROOT/antigravity-git-worktree/.git" ]; then
+  git clone https://github.com/Ive4/antigravity-git-worktree.git "$PLUGIN_ROOT/antigravity-git-worktree"
+else
+  git -C "$PLUGIN_ROOT/antigravity-git-worktree" fetch origin \
+    && git -C "$PLUGIN_ROOT/antigravity-git-worktree" checkout -B main origin/main
+fi
+bash "$PLUGIN_ROOT/antigravity-git-worktree/scripts/install.sh"
+
+# 2. Install or update companion Agy Powertools fork (until upstream PR merges)
+if [ ! -d "$PLUGIN_ROOT/agy-powertools/.git" ]; then
+  git clone https://github.com/Ive4/agy-powertools.git "$PLUGIN_ROOT/agy-powertools"
+else
+  git -C "$PLUGIN_ROOT/agy-powertools" fetch origin \
+    && git -C "$PLUGIN_ROOT/agy-powertools" checkout -B main origin/main
+fi
+node "$PLUGIN_ROOT/agy-powertools/scripts/install.mjs"
 ```
 
-The installer prints the target path (`~/.gemini/config/plugins/antigravity-git-worktree`) and does not touch `~/.gemini/config/config.json`. Open **Customizations** in Antigravity and enable **Git Graph**. When updating or uninstalling an already running instance, the installer reads `.sidecar.pid` and restarts or stops the running sidecar automatically.
+> If you only want the standalone **Git Graph** Auxiliary Pane (without Overview slots or composer-bar routing), run only step 1 above.
+
+The installer copies runtime files to `~/.gemini/config/plugins/antigravity-git-worktree` and does not touch `~/.gemini/config/config.json`. When updating or uninstalling a running instance, it reads `.sidecar.pid` and restarts or stops the running sidecar automatically.
+
+**Post-install activation:**
+
+1. Open **Customizations** in Antigravity and enable **Git Graph**;
+2. **Fully quit and restart Antigravity** (`Cmd+Q` on macOS, exit tray process on Windows) to load the companion `Agy Powertools`;
+3. In **Powertools → Settings → Advanced → Companion Mods**, find **Git Graph**, click `⋯` on the right, and enable trust for the **Overview** slot (optionally also enable **Composer Git Bar** in Powertools Settings for one-step jump from the composer folder pill).
 
 **Want to try the UI in a browser first?** Run Standalone mode without opening Antigravity:
 
@@ -107,7 +158,7 @@ Designed for the `320px–560px` Auxiliary Pane, V2.1 adopts the **A + C compact
 - **Repository & Worktree role indicator:** Static display for single-repo workspaces, dropdown switcher for multi-repo; shows the active `Worktree` role (`Main` / `Chat` / `Viewing`), plus a one-click **`↩ Back to chat`** pill when inspecting another Worktree. Clicking the header branch pill opens an **inline searchable branch selector** for instant local/remote switching.
 - **GitToolBox sync indicators & periodic background Fetch:** Runs silent `git fetch --all --prune` every `3 min` by default (configurable in `⚙` settings: `1 / 3 / 5 / 10 min / Off`), surfacing live `↓N` (behind, click to update) and `↑M` (ahead, click to push) pills.
 - **Split `Update ▾` button:** Supports **`Merge`**, **`Rebase`**, and **`Fast-forward only (ff-only)`** with a persisted **`Auto-Stash`** toggle; offers a quick Publish chip and explicit disabled reasons when no upstream is set or `HEAD` is detached.
-- **Optional companion detection (Agy Powertools):** If you also use [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools) (`>= v2.20.0-beta.14`) and want the active branch shown persistently above the chat composer, enable **Composer Git Bar (Beta)** in **Powertools → Settings**. This plugin performs a strictly **read-only** check of installation, capability, and toggle state (zero CDP, never writes to Powertools files), surfaced at the bottom of the `⚙` Settings menu with a **Re-check** button; when absent, unsupported, or unreadable, Git Graph runs cleanly in standalone mode.
+- **Optional Overview & jump integration (Agy Powertools):** When paired with [Ive4/agy-powertools](https://github.com/Ive4/agy-powertools) (use this fork until upstream [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) merges the `feat/companion-ui-slots` PR), this plugin exposes **Companion UI Slots v1** via `powertools-slots.json`: single-line color-coded repository rows and quick commit/pull/push actions in the Antigravity **Overview** panel, plus one-step jump from Overview rows or the Composer Git folder bar directly into **Git Graph** with the clicked repository/worktree selected. `antigravity-git-worktree` itself only performs strictly **read-only** detection of Powertools (zero CDP, never writes to host or Powertools files) and runs cleanly standalone when absent, unsupported, or untrusted.
 
 ### Collapsible Multi-Repo Dock (V2.1)
 
@@ -172,7 +223,7 @@ node sidecars/panel/main.mjs /path/to/repo-a /path/to/repo-b
 
 To keep the narrow Auxiliary Pane safe, lightweight, and predictable, the following boundaries remain enforced (see [ADR 0001](./docs/adr/0001-pure-official-sidecar-and-scope-focus.md) and the [V2 Design Spec](./docs/superpowers/specs/2026-12-25-git-workbench-v2-design.md), Chinese):
 
-- **CDP or renderer injection:** Never attaches to `DevToolsActivePort`, patches the host UI, or injects custom panels into Antigravity's built-in Overview panel.
+- **CDP or renderer injection:** `antigravity-git-worktree` itself never attaches to `DevToolsActivePort` or patches the host UI; optional **Overview** integration is strictly declared via `powertools-slots.json` and rendered by `Agy Powertools` only after the user explicitly trusts it.
 - **Built-in Diff viewer:** File inspection delegates directly to the host's native `fileView`.
 - **High-risk history rewriting & forced removal:** No force push (`--force` / `--force-with-lease`), no `--force` Worktree removal, no interactive rebase, and no line/hunk staging.
 - **Creating Worktrees inside the panel:** Creating new Worktrees remains owned by Antigravity conversations.

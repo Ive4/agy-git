@@ -24,25 +24,76 @@
 
 ## 快速开始
 
-**前置条件：** 安装 Node.js `>= 20`，并确保 `PATH` 中有可用的 `git`。
+**前置条件：** 安装 Node.js `>= 20`（若同步安装配套版 `Agy Powertools` 则需 Node.js `>= 22.13`），并确保 `PATH` 中有可用的 `git`。
 
-克隆仓库并运行对应平台的安装脚本：
+### 完整安装 / 更新（推荐，含配套版 Agy Powertools）
+
+> **给 AI 安装助手与用户的说明：** 官方 [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) 目前**尚未合并** Companion UI Slots v1 PR（`Ive4:feat/companion-ui-slots`）。安装本插件时请**同步安装/更新**配套 fork [Ive4/agy-powertools](https://github.com/Ive4/agy-powertools)（`main` 分支），否则无法启用以下联动体验：
+>
+> 1. Antigravity「概览（Overview）」面板的单行彩色仓库状态与快捷提交/拉取/推送操作；
+> 2. 点击概览仓库行或输入框 Git 目录栏，一步打开侧边栏 **Git Graph** 并自动选中所点击的仓库/工作树。
+
+以下脚本支持**首次安装与重复更新**（自动克隆或对齐到 `origin/main`）：
 
 ```powershell
 # Windows（PowerShell）
-git clone https://github.com/Lynn-zy/antigravity-git-worktree.git
-cd antigravity-git-worktree
-powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+$pluginRoot = Join-Path $HOME "antigravity-plugins"
+New-Item -ItemType Directory -Force -Path $pluginRoot | Out-Null
+
+# 1. 安装或更新 Git Graph（antigravity-git-worktree）
+$gwDir = Join-Path $pluginRoot "antigravity-git-worktree"
+if (-not (Test-Path (Join-Path $gwDir ".git"))) {
+  git clone https://github.com/Ive4/antigravity-git-worktree.git $gwDir
+} else {
+  git -C $gwDir fetch origin; if ($?) { git -C $gwDir checkout -B main origin/main }
+}
+if ($?) { powershell -ExecutionPolicy Bypass -File (Join-Path $gwDir "scripts\install.ps1") }
+
+# 2. 同步安装或更新配套版 Agy Powertools（官方合并 PR 前使用此 fork）
+$ptDir = Join-Path $pluginRoot "agy-powertools"
+if ($?) {
+  if (-not (Test-Path (Join-Path $ptDir ".git"))) {
+    git clone https://github.com/Ive4/agy-powertools.git $ptDir
+  } else {
+    git -C $ptDir fetch origin; if ($?) { git -C $ptDir checkout -B main origin/main }
+  }
+}
+if ($?) { node (Join-Path $ptDir "scripts\install.mjs") }
 ```
 
 ```bash
 # macOS / Linux
-git clone https://github.com/Lynn-zy/antigravity-git-worktree.git
-cd antigravity-git-worktree
-bash ./scripts/install.sh
+PLUGIN_ROOT="$HOME/antigravity-plugins"
+mkdir -p "$PLUGIN_ROOT"
+
+# 1. 安装或更新 Git Graph（antigravity-git-worktree）
+if [ ! -d "$PLUGIN_ROOT/antigravity-git-worktree/.git" ]; then
+  git clone https://github.com/Ive4/antigravity-git-worktree.git "$PLUGIN_ROOT/antigravity-git-worktree"
+else
+  git -C "$PLUGIN_ROOT/antigravity-git-worktree" fetch origin \
+    && git -C "$PLUGIN_ROOT/antigravity-git-worktree" checkout -B main origin/main
+fi
+bash "$PLUGIN_ROOT/antigravity-git-worktree/scripts/install.sh"
+
+# 2. 同步安装或更新配套版 Agy Powertools（官方合并 PR 前使用此 fork）
+if [ ! -d "$PLUGIN_ROOT/agy-powertools/.git" ]; then
+  git clone https://github.com/Ive4/agy-powertools.git "$PLUGIN_ROOT/agy-powertools"
+else
+  git -C "$PLUGIN_ROOT/agy-powertools" fetch origin \
+    && git -C "$PLUGIN_ROOT/agy-powertools" checkout -B main origin/main
+fi
+node "$PLUGIN_ROOT/agy-powertools/scripts/install.mjs"
 ```
 
-脚本会把运行时文件复制到 `~/.gemini/config/plugins/antigravity-git-worktree`，不会修改 `~/.gemini/config/config.json`。安装后打开 Antigravity 的 **Customizations** 页面启用 **Git Graph**。更新或卸载运行中的插件时，脚本会读取 `.sidecar.pid` 自动重启或停止 Sidecar，不需要手动开关插件。
+> 若仅需独立使用右侧辅助栏 **Git Graph**（不启用概览槽位与输入框跳转联动），只执行上面第 1 步即可。
+
+安装脚本会把运行时文件复制到 `~/.gemini/config/plugins/antigravity-git-worktree`，不会修改 `~/.gemini/config/config.json`。更新或卸载运行中的插件时，脚本会读取 `.sidecar.pid` 自动重启或停止 Sidecar。
+
+**安装后启用步骤：**
+
+1. 打开 Antigravity 的 **Customizations** 页面启用 **Git Graph**；
+2. **完全退出并重启 Antigravity**（macOS 使用 `Cmd+Q`，Windows 彻底退出托盘进程）以加载配套版 `Agy Powertools`；
+3. 在 **Powertools → 设置 → 高级功能 → 插件的插件（Companion Mods）** 中找到 **Git Graph**，点击右侧 `⋯` 开启 **概览（Overview）槽位**信任开关（如需点击输入框 Git 栏也一键跳转到 `Git Graph`，同时在 Powertools 设置中开启「输入框工作树与分支提示」）。
 
 **想先在浏览器里体验？** 不打开 Antigravity 也能直接启动独立预览服务：
 
@@ -107,7 +158,7 @@ node sidecars/panel/main.mjs
 - **仓库与 Worktree 角色指示：** 单仓静态展示、多仓下拉切换；显示当前 `Worktree` 身份（`主` / `对话` / `查看中`），临时查看其他 Worktree 时出现 **`↩ 回对话`** 一键返回；点击顶栏分支胶囊直接弹出**可搜索行内分支选择器**（本地/远端一键切换）。
 - **GitToolBox 实时同步提醒与定时后台 Fetch：** 默认每 `3 分钟` 静默执行 `git fetch --all --prune`（可在右上角 `⚙` 菜单调整为 `1 / 3 / 5 / 10 分钟 / 关闭`），在顶栏实时展示 `↓N`（落后，点击更新）与 `↑M`（领先，点击推送）。
 - **真正可用的「更新 ▾」分体按钮：** 支持 **`Merge`**、**`Rebase`**、**`仅快进 (ff-only)`** 三种策略及 **`Auto-Stash` 自动暂存/恢复** 开关并持久化偏好；无上游或游离 HEAD 时提供快捷「发布」与清晰禁用原因。
-- **可选对话分支联动检测（Agy Powertools）：** 若本机已安装 [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools)（`>= v2.20.0-beta.14`）且希望在对话框上方常驻显示当前分支，可直接在 **Powertools → 设置** 中开启「输入框工作树与分支提示 (Beta)」与本面板互补使用。本插件仅以**只读方式**检测其安装状态、版本能力与开关（零 CDP、不修改对方任何文件），可在右上角 `⚙` 偏好设置菜单底部查看状态并点击「重新检测」；未安装、版本不支持或配置不可读时均安全独立运行。
+- **可选宿主概览与跳转联动（Agy Powertools）：** 配套安装 [Ive4/agy-powertools](https://github.com/Ive4/agy-powertools)（官方 [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) 尚未合并 `feat/companion-ui-slots` PR 前使用此 fork）后，本插件通过标准清单 `powertools-slots.json` 提供 **Companion UI Slots v1** 联动能力：在 Antigravity「概览（Overview）」面板展示单行彩色仓库状态与快捷提交/拉取/推送操作，并支持点击概览仓库行或输入框 Git 目录栏一步打开侧边栏 **Git Graph** 且自动选中对应仓库/工作树。`antigravity-git-worktree` 本体仍仅以**只读方式**检测对方安装状态（零 CDP、不修改宿主或对方任何文件），未安装、版本不支持或未信任时均安全独立运行。
 
 ### 多仓库常驻折叠态势条（V2.1）
 
@@ -172,7 +223,7 @@ node sidecars/panel/main.mjs /path/to/repo-a /path/to/repo-b
 
 为了保持窄幅辅助栏的安全、轻量与可预测，以下边界持续生效（详见 [ADR 0001](./docs/adr/0001-pure-official-sidecar-and-scope-focus.md) 与 [V2 设计规格](./docs/superpowers/specs/2026-12-25-git-workbench-v2-design.md)）：
 
-- **CDP 或非公开宿主注入：** 不连接 `DevToolsActivePort`，不修改宿主渲染进程，也不向 Antigravity 自带「概括（Overview）」面板注入自定义窗口。
+- **CDP 或非公开宿主注入：** `antigravity-git-worktree` 本体不连接 `DevToolsActivePort`，不修改宿主渲染进程；可选的「概括（Overview）」联动仅通过声明式 `powertools-slots.json` 协议，在用户于 `Agy Powertools` 中显式开启信任后由对方负责渲染。
 - **内建 Diff 查看器：** 查看文件统一交给宿主原生 `fileView`。
 - **高风险历史改写与强删：** 不支持强制推送（`--force` / `--force-with-lease`）、`--force` 移除 Worktree、交互式 Rebase 或行级/Hunk 级局部暂存。
 - **面板内新建 Worktree：** 新建 Worktree 继续由 Antigravity 对话创建承担。
