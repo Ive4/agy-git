@@ -266,7 +266,7 @@ test("plugin.json matches spec 8.1 and has no UTF-8 BOM", () => {
   );
 
   const manifest = JSON.parse(rawBytes.toString("utf8"));
-  assert.equal(manifest.name, "antigravity-git-worktree");
+  assert.equal(manifest.name, "agy-git");
   assert.equal(manifest.displayName, "Git Graph");
   assert.match(manifest.version, /^\d+\.\d+\.\d+/);
   assert.equal(manifest.version, "0.1.0");
@@ -277,7 +277,11 @@ test("plugin.json matches spec 8.1 and has no UTF-8 BOM", () => {
   assert.equal(manifest.logo, "assets/logo.svg");
   assert.equal(
     manifest.repository,
-    "https://github.com/Lynn-zy/antigravity-git-worktree",
+    "https://github.com/Ive4/agy-git",
+  );
+  assert.equal(
+    manifest.updateRepository,
+    "https://github.com/Ive4/agy-git",
   );
   assert.ok(
     fs.existsSync(path.join(REPO_ROOT, manifest.logo)),
@@ -414,7 +418,7 @@ test(
     const fixtureTargetDir = path.join(
       tempRoot,
       "plugins with space",
-      "antigravity-git-worktree",
+      "agy-git",
     );
 
     try {
@@ -430,7 +434,7 @@ test(
       );
       assert.match(
         astCheck,
-        /TargetDir=\(Join-Path \$home '\.gemini\\config\\plugins\\antigravity-git-worktree'\)/,
+        /TargetDir=\(Join-Path \$home '\.gemini\\config\\plugins\\agy-git'\)/,
       );
       assert.match(astCheck, /Link=/);
       assert.match(astCheck, /Uninstall=/);
@@ -467,11 +471,11 @@ test(
       assertBilingualBlocks(
         realInstall.stdout,
         [
-          /已将 "Git Graph" \(antigravity-git-worktree\) 安装至/,
+          /已将 "Git Graph" \(agy-git\) 安装至/,
           /下一步：打开 Antigravity Customizations 并启用 "Git Graph"/,
         ],
         [
-          /Installed 'Git Graph' \(antigravity-git-worktree\) to:/,
+          /Installed 'Git Graph' \(agy-git\) to:/,
           /Next step: Open Antigravity Customizations and enable "Git Graph"/,
         ],
       );
@@ -579,11 +583,11 @@ test(
       assertBilingualBlocks(
         overwriteInstall.stdout,
         [
-          /已更新 "Git Graph" \(antigravity-git-worktree\)/,
+          /已更新 "Git Graph" \(agy-git\)/,
           /先关闭再重新开启 "Git Graph"/,
         ],
         [
-          /Updated 'Git Graph' \(antigravity-git-worktree\) at:/,
+          /Updated 'Git Graph' \(agy-git\) at:/,
           /toggle "Git Graph" off and back on/,
         ],
       );
@@ -607,11 +611,11 @@ test(
       assertBilingualBlocks(
         linkInstall.stdout,
         [
-          /已创建 "Git Graph" \(antigravity-git-worktree\) 目录联接（Junction）/,
+          /已创建 "Git Graph" \(agy-git\) 目录联接（Junction）/,
           /先关闭再重新开启 "Git Graph"/,
         ],
         [
-          /Linked 'Git Graph' \(antigravity-git-worktree\) junction:/,
+          /Linked 'Git Graph' \(agy-git\) junction:/,
           /toggle "Git Graph" off and back on/,
         ],
       );
@@ -659,8 +663,8 @@ test(
       assert.equal(uninstallLink.status, 0, uninstallLink.stderr);
       assertBilingualBlocks(
         uninstallLink.stdout,
-        [/已卸载 "Git Graph" \(antigravity-git-worktree\)/],
-        [/Uninstalled 'Git Graph' \(antigravity-git-worktree\) from:/],
+        [/已卸载 "Git Graph" \(agy-git\)/],
+        [/Uninstalled 'Git Graph' \(agy-git\) from:/],
       );
       assert.equal(
         fs.existsSync(fixtureTargetDir),
@@ -772,7 +776,7 @@ test(
 
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ag_gw_ps1_lock_"));
     const fixtureSrcDir = path.join(tempRoot, "fixture-src");
-    const targetDir = path.join(tempRoot, "antigravity-git-worktree");
+    const targetDir = path.join(tempRoot, "agy-git");
     const activeHolders = [];
 
     try {
@@ -1030,11 +1034,11 @@ test("scripts/install.sh adheres to bash/LF/shebang/whitelist/symlink-safety rul
     assertBilingualBlocks(
       copyOut,
       [
-        /已将 "Git Graph" \(antigravity-git-worktree\) 安装至/,
+        /已将 "Git Graph" \(agy-git\) 安装至/,
         /下一步：打开 Antigravity Customizations 并启用 "Git Graph"/,
       ],
       [
-        /Installed 'Git Graph' \(antigravity-git-worktree\) to:/,
+        /Installed 'Git Graph' \(agy-git\) to:/,
         /Next step: Open Antigravity Customizations and enable "Git Graph"/,
       ],
     );
@@ -1066,11 +1070,11 @@ test("scripts/install.sh adheres to bash/LF/shebang/whitelist/symlink-safety rul
     assertBilingualBlocks(
       updateOut,
       [
-        /已更新 "Git Graph" \(antigravity-git-worktree\)/,
+        /已更新 "Git Graph" \(agy-git\)/,
         /先关闭再重新开启 "Git Graph"/,
       ],
       [
-        /Updated 'Git Graph' \(antigravity-git-worktree\) at:/,
+        /Updated 'Git Graph' \(agy-git\) at:/,
         /toggle "Git Graph" off and back on/,
       ],
     );
@@ -1085,8 +1089,8 @@ test("scripts/install.sh adheres to bash/LF/shebang/whitelist/symlink-safety rul
     );
     assertBilingualBlocks(
       uninstallOut,
-      [/已卸载 "Git Graph" \(antigravity-git-worktree\)/],
-      [/Uninstalled 'Git Graph' \(antigravity-git-worktree\) from:/],
+      [/已卸载 "Git Graph" \(agy-git\)/],
+      [/Uninstalled 'Git Graph' \(agy-git\) from:/],
     );
     assert.equal(fs.existsSync(targetDir), false);
 
@@ -1160,7 +1164,7 @@ test(
       path.join(os.tmpdir(), "ag_gw_ps1_restart_"),
     );
     const fixtureSrcDir = path.join(tempRoot, "fixture-src");
-    const targetDir = path.join(tempRoot, "antigravity-git-worktree");
+    const targetDir = path.join(tempRoot, "agy-git");
     const children = [];
 
     try {

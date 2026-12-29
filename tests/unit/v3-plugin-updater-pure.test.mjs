@@ -46,17 +46,17 @@ test('plugin-updater: parseSemVer and compareSemVer handle stable, prerelease, v
 });
 
 test('plugin-updater: parseGitHubRepoSpec, parseSha256Sums, and resolvePlatformNativeAssetName', () => {
-  assert.deepEqual(parseGitHubRepoSpec('Ive4/antigravity-git-worktree'), {
+  assert.deepEqual(parseGitHubRepoSpec('Ive4/agy-git'), {
     owner: 'Ive4',
-    repo: 'antigravity-git-worktree',
-    slug: 'Ive4/antigravity-git-worktree',
-    url: 'https://github.com/Ive4/antigravity-git-worktree',
+    repo: 'agy-git',
+    slug: 'Ive4/agy-git',
+    url: 'https://github.com/Ive4/agy-git',
   });
-  assert.deepEqual(parseGitHubRepoSpec('https://github.com/Ive4/antigravity-git-worktree.git'), {
+  assert.deepEqual(parseGitHubRepoSpec('https://github.com/Ive4/agy-git.git'), {
     owner: 'Ive4',
-    repo: 'antigravity-git-worktree',
-    slug: 'Ive4/antigravity-git-worktree',
-    url: 'https://github.com/Ive4/antigravity-git-worktree',
+    repo: 'agy-git',
+    slug: 'Ive4/agy-git',
+    url: 'https://github.com/Ive4/agy-git',
   });
   assert.equal(parseGitHubRepoSpec('http://github.com/Ive4/repo'), null);
   assert.equal(parseGitHubRepoSpec('https://evil.example/Ive4/repo'), null);
@@ -67,9 +67,9 @@ test('plugin-updater: parseGitHubRepoSpec, parseSha256Sums, and resolvePlatformN
   const hashA = 'a'.repeat(64);
   const hashB = 'B'.repeat(64);
   const sums = parseSha256Sums(
-    `# comment\n${hashA}  release-assets/antigravity-git-worktree-v0.2.0.bundle.gz\n${hashB} *ag-git-engine-linux-x64\ninvalid line\n`,
+    `# comment\n${hashA}  release-assets/agy-git-v0.2.0.bundle.gz\n${hashB} *ag-git-engine-linux-x64\ninvalid line\n`,
   );
-  assert.equal(sums.get('antigravity-git-worktree-v0.2.0.bundle.gz'), hashA);
+  assert.equal(sums.get('agy-git-v0.2.0.bundle.gz'), hashA);
   assert.equal(sums.get('ag-git-engine-linux-x64'), hashB.toLowerCase());
   assert.equal(sums.size, 2);
 
@@ -131,7 +131,7 @@ test('plugin-updater: collect, encode, decode round-trip with version override a
   assert.equal(decoded.version, '0.2.0');
   const manifest = JSON.parse(decoded.files.find((f) => f.path === 'plugin.json').buffer.toString('utf8'));
   assert.equal(manifest.version, '0.2.0');
-  assert.equal(manifest.repository, 'https://github.com/Lynn-zy/antigravity-git-worktree');
+  assert.equal(manifest.repository, 'https://github.com/Ive4/agy-git');
   const panelPkg = JSON.parse(decoded.files.find((f) => f.path === 'sidecars/panel/package.json').buffer.toString('utf8'));
   assert.equal(panelPkg.version, '0.2.0');
 
@@ -189,7 +189,7 @@ test('header-view: describeHeaderState covers all pluginUpdateCard states cleanl
   const checking = describeHeaderState({
     repositories: [baseRepo],
     activeRepo: baseRepo,
-    pluginUpdate: { status: 'current', currentVersion: '0.1.0', repo: 'Ive4/antigravity-git-worktree' },
+    pluginUpdate: { status: 'current', currentVersion: '0.1.0', repo: 'Ive4/agy-git' },
     pluginUpdateChecking: true,
     t: tZh,
   });
@@ -199,7 +199,7 @@ test('header-view: describeHeaderState covers all pluginUpdateCard states cleanl
   const current = describeHeaderState({
     repositories: [baseRepo],
     activeRepo: baseRepo,
-    pluginUpdate: { status: 'current', currentVersion: '0.1.0', latestVersion: '0.1.0', repo: 'Ive4/antigravity-git-worktree' },
+    pluginUpdate: { status: 'current', currentVersion: '0.1.0', latestVersion: '0.1.0', repo: 'Ive4/agy-git' },
     t: tZh,
   });
   assert.equal(current.pluginUpdateCard.status, 'current');
@@ -213,7 +213,7 @@ test('header-view: describeHeaderState covers all pluginUpdateCard states cleanl
       status: 'available',
       currentVersion: '0.1.0',
       latestVersion: '0.2.0',
-      repo: 'Ive4/antigravity-git-worktree',
+      repo: 'Ive4/agy-git',
       canInstall: true,
       installBlockedReason: null,
     },
@@ -257,7 +257,7 @@ test('header-view: describeHeaderState covers all pluginUpdateCard states cleanl
   const noRel = describeHeaderState({
     repositories: [baseRepo],
     activeRepo: baseRepo,
-    pluginUpdate: { status: 'no-release', currentVersion: '0.1.0', repo: 'Ive4/antigravity-git-worktree' },
+    pluginUpdate: { status: 'no-release', currentVersion: '0.1.0', repo: 'Ive4/agy-git' },
     t: tEn,
   });
   assert.equal(noRel.pluginUpdateCard.status, 'no-release');
@@ -265,7 +265,7 @@ test('header-view: describeHeaderState covers all pluginUpdateCard states cleanl
   const rateLimited = describeHeaderState({
     repositories: [baseRepo],
     activeRepo: baseRepo,
-    pluginUpdate: { status: 'rate-limited', currentVersion: '0.1.0', repo: 'Ive4/antigravity-git-worktree' },
+    pluginUpdate: { status: 'rate-limited', currentVersion: '0.1.0', repo: 'Ive4/agy-git' },
     t: tEn,
   });
   assert.equal(rateLimited.pluginUpdateCard.status, 'rate-limited');

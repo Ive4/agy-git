@@ -6,8 +6,8 @@
     默认仅将运行所需文件（plugin.json、assets/、sidecars/panel/）复制到目标插件目录，不修改 config.json。
     Copies only runtime files (plugin.json, assets/, sidecars/panel/) into the target plugin directory without modifying config.json.
 .PARAMETER TargetDir
-    目标插件安装目录（默认：~/.gemini/config/plugins/antigravity-git-worktree）。
-    Target plugin installation directory (default: ~/.gemini/config/plugins/antigravity-git-worktree).
+    目标插件安装目录（默认：~/.gemini/config/plugins/agy-git）。
+    Target plugin installation directory (default: ~/.gemini/config/plugins/agy-git).
 .PARAMETER Link
     创建指向源码仓库的目录联接（Junction），无需管理员权限。
     Create a directory junction pointing to the source repository (no admin privileges required).
@@ -20,7 +20,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$TargetDir = (Join-Path $home '.gemini\config\plugins\antigravity-git-worktree'),
+    [string]$TargetDir = (Join-Path $home '.gemini\config\plugins\agy-git'),
     [switch]$Link,
     [switch]$Uninstall,
     [switch]$NoNative
@@ -538,8 +538,8 @@ if ($Uninstall) {
             $zhLines += "已停止运行中的 `"Git Graph`" Sidecar（PID $stoppedPid）"
             $enLines += "Stopped running 'Git Graph' sidecar (PID $stoppedPid)"
         }
-        $zhLines += "已卸载 `"Git Graph`" (antigravity-git-worktree)：$normalizedTarget"
-        $enLines += "Uninstalled 'Git Graph' (antigravity-git-worktree) from: $normalizedTarget"
+        $zhLines += "已卸载 `"Git Graph`" (agy-git)：$normalizedTarget"
+        $enLines += "Uninstalled 'Git Graph' (agy-git) from: $normalizedTarget"
         Write-BilingualResult -ZhLines $zhLines -EnLines $enLines
     }
     else {
@@ -615,7 +615,7 @@ function Install-NativeEngine {
         }
         else {
             $tmpBin = "$destBin.tmp"
-            $url = "https://github.com/Ive4/antigravity-git-worktree/releases/latest/download/$assetName"
+            $url = "https://github.com/Ive4/agy-git/releases/latest/download/$assetName"
             try {
                 Invoke-WebRequest -Uri $url -OutFile $tmpBin -TimeoutSec 25 -UseBasicParsing -ErrorAction Stop
                 if (Test-EntryExists -Path $tmpBin) {
@@ -652,12 +652,12 @@ if ($Link) {
     $hint = Get-EnablementHint -IsUpdate:$wasAlreadyInstalled -RestartedPid $restartedPid
     Write-BilingualResult `
         -ZhLines @(
-        "已创建 `"Git Graph`" (antigravity-git-worktree) 目录联接（Junction）：$normalizedTarget -> $repoRoot",
+        "已创建 `"Git Graph`" (agy-git) 目录联接（Junction）：$normalizedTarget -> $repoRoot",
         $nativeStatus.Zh,
         $hint.Zh
     ) `
         -EnLines @(
-        "Linked 'Git Graph' (antigravity-git-worktree) junction: $normalizedTarget -> $repoRoot",
+        "Linked 'Git Graph' (agy-git) junction: $normalizedTarget -> $repoRoot",
         $nativeStatus.En,
         $hint.En
     )
@@ -692,12 +692,12 @@ Remove-UnexpectedChildren -Directory $normalizedTarget -AllowedNames @('plugin.j
 $restartedPid = Stop-SidecarFromRecord -Record $runningSidecar
 $hint = Get-EnablementHint -IsUpdate:$wasAlreadyInstalled -RestartedPid $restartedPid
 if ($wasAlreadyInstalled) {
-    $zhStatus = "已更新 `"Git Graph`" (antigravity-git-worktree)：$normalizedTarget"
-    $enStatus = "Updated 'Git Graph' (antigravity-git-worktree) at: $normalizedTarget"
+    $zhStatus = "已更新 `"Git Graph`" (agy-git)：$normalizedTarget"
+    $enStatus = "Updated 'Git Graph' (agy-git) at: $normalizedTarget"
 }
 else {
-    $zhStatus = "已将 `"Git Graph`" (antigravity-git-worktree) 安装至：$normalizedTarget"
-    $enStatus = "Installed 'Git Graph' (antigravity-git-worktree) to: $normalizedTarget"
+    $zhStatus = "已将 `"Git Graph`" (agy-git) 安装至：$normalizedTarget"
+    $enStatus = "Installed 'Git Graph' (agy-git) to: $normalizedTarget"
 }
 Write-BilingualResult `
     -ZhLines @($zhStatus, $nativeStatus.Zh, $hint.Zh) `

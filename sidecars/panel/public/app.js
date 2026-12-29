@@ -3819,7 +3819,7 @@ const safeBootstrapPanel = () => {
       descEl.textContent = error instanceof Error ? error.message : String(error);
       emptyEl.classList.remove('hidden');
     }
-    console.error('[antigravity-git-worktree] Failed to bootstrap panel:', error);
+    console.error('[agy-git] Failed to bootstrap panel:', error);
   }
 };
 

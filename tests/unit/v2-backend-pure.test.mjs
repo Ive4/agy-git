@@ -179,11 +179,11 @@ test('V2 preferences 常量、白名单校验、非法值拒绝与旧文件默�
   assert.equal(validatePreferencesPatch({ autoFetchIntervalSec: 0 }).autoFetchIntervalSec, 0);
   assert.equal(
     resolveSharedHostPrefsPath({ homeDir: '/home/demo' }),
-    path.join('/home/demo', '.gemini', 'antigravity', 'plugin_data', 'antigravity-git-worktree', 'prefs.json'),
+    path.join('/home/demo', '.gemini', 'antigravity', 'plugin_data', 'agy-git', 'prefs.json'),
   );
   assert.equal(
     resolveSharedHostPrefsPath({ homeDir: '   ' }),
-    path.join(os.homedir(), '.gemini', 'antigravity', 'plugin_data', 'antigravity-git-worktree', 'prefs.json'),
+    path.join(os.homedir(), '.gemini', 'antigravity', 'plugin_data', 'agy-git', 'prefs.json'),
   );
 
   for (const invalidPatch of [
@@ -511,8 +511,8 @@ test('powertools-detect: 覆盖全部 6 种只读检测状态、损坏配置与 
   write(path.join(withSlots.dataDir, 'settings.json'), JSON.stringify({
     enabled: true,
     composerGitBar: true,
-    trustedCompanionSlots: ['antigravity-git-worktree'],
-    disabledCompanionSlots: ['antigravity-git-worktree:composer'],
+    trustedCompanionSlots: ['agy-git'],
+    disabledCompanionSlots: ['agy-git:composer'],
   }));
   const withSlotsRes = await detectPowertoolsIntegration({ pluginDir: withSlots.pluginDir, dataDir: withSlots.dataDir });
   assert.equal(withSlotsRes.supportsUiSlots, true);
@@ -660,7 +660,7 @@ test('host-focus.mjs: resolves shared path, enforces atomic write/TTL/corrupt ch
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
   const homePath = resolveSharedHostFocusPath({ homeDir: tmpDir });
-  assert.equal(homePath, path.join(tmpDir, '.gemini', 'antigravity', 'plugin_data', 'antigravity-git-worktree', 'host-focus.json'));
+  assert.equal(homePath, path.join(tmpDir, '.gemini', 'antigravity', 'plugin_data', 'agy-git', 'host-focus.json'));
   const customDataDir = path.join(tmpDir, 'custom-data');
   assert.equal(resolveSharedHostFocusPath({ dataDir: customDataDir }), path.join(customDataDir, 'host-focus.json'));
 
