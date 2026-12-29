@@ -615,7 +615,7 @@ function Install-NativeEngine {
         }
         else {
             $tmpBin = "$destBin.tmp"
-            $url = "https://github.com/Ive4/antigravity-git-worktree/releases/latest/download/$assetName"
+            $url = "https://github.com/Ive4/agy-git/releases/latest/download/$assetName"
             try {
                 Invoke-WebRequest -Uri $url -OutFile $tmpBin -TimeoutSec 25 -UseBasicParsing -ErrorAction Stop
                 if (Test-EntryExists -Path $tmpBin) {

@@ -277,7 +277,11 @@ test("plugin.json matches spec 8.1 and has no UTF-8 BOM", () => {
   assert.equal(manifest.logo, "assets/logo.svg");
   assert.equal(
     manifest.repository,
-    "https://github.com/Lynn-zy/antigravity-git-worktree",
+    "https://github.com/Ive4/agy-git",
+  );
+  assert.equal(
+    manifest.updateRepository,
+    "https://github.com/Ive4/agy-git",
   );
   assert.ok(
     fs.existsSync(path.join(REPO_ROOT, manifest.logo)),
@@ -414,7 +418,7 @@ test(
     const fixtureTargetDir = path.join(
       tempRoot,
       "plugins with space",
-      "antigravity-git-worktree",
+      "agy-git",
     );
 
     try {
@@ -772,7 +776,7 @@ test(
 
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ag_gw_ps1_lock_"));
     const fixtureSrcDir = path.join(tempRoot, "fixture-src");
-    const targetDir = path.join(tempRoot, "antigravity-git-worktree");
+    const targetDir = path.join(tempRoot, "agy-git");
     const activeHolders = [];
 
     try {
@@ -1160,7 +1164,7 @@ test(
       path.join(os.tmpdir(), "ag_gw_ps1_restart_"),
     );
     const fixtureSrcDir = path.join(tempRoot, "fixture-src");
-    const targetDir = path.join(tempRoot, "antigravity-git-worktree");
+    const targetDir = path.join(tempRoot, "agy-git");
     const children = [];
 
     try {

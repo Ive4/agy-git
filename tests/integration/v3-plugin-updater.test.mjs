@@ -31,7 +31,7 @@ const writeTempPluginInstall = (rootDir, version = '0.1.0') => {
 };
 
 const makeReleasePayload = ({
-  repo = 'Ive4/antigravity-git-worktree',
+  repo = 'Ive4/agy-git',
   tag = 'v0.2.0',
   bundleName,
   bundleDigest = null,
@@ -90,7 +90,7 @@ test('plugin-updater integration: check handles 404, 403 redirect fallback, curr
   });
   const r404 = await u404.checkForUpdate({ forceRefresh: true });
   assert.equal(r404.status, 'no-release');
-  assert.equal(r404.repo, 'Ive4/antigravity-git-worktree');
+  assert.equal(r404.repo, 'Ive4/agy-git');
 
   // 403 -> web redirect fallback discovers v0.2.0 bundle and checksum
   const u403 = createPluginUpdater({
@@ -104,7 +104,7 @@ test('plugin-updater integration: check handles 404, 403 redirect fallback, curr
       if (opts?.method === 'HEAD' && url.endsWith('/releases/latest')) {
         return new Response(null, {
           status: 302,
-          headers: { location: 'https://github.com/Ive4/antigravity-git-worktree/releases/tag/v0.2.0' },
+          headers: { location: 'https://github.com/Ive4/agy-git/releases/tag/v0.2.0' },
         });
       }
       if (opts?.method === 'HEAD' && url.includes('releases/download/v0.2.0/')) {
@@ -282,9 +282,9 @@ test('plugin-updater integration: standalone HTTP server serves real and mock fi
         currentVersion: '0.1.0',
         latestVersion: '0.2.0',
         releaseTag: 'v0.2.0',
-        releaseUrl: 'https://github.com/Ive4/antigravity-git-worktree/releases/tag/v0.2.0',
+        releaseUrl: 'https://github.com/Ive4/agy-git/releases/tag/v0.2.0',
         releaseNotes: 'note',
-        repo: 'Ive4/antigravity-git-worktree',
+        repo: 'Ive4/agy-git',
         isLinkedInstall: false,
         canInstall: true,
         installBlockedReason: null,

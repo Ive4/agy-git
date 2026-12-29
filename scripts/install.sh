@@ -355,7 +355,7 @@ provision_native_engine() {
         [ -f "$dev_bin" ] && cp -p "$dev_bin" "$dest_bin" || true
       fi
     elif command -v curl >/dev/null 2>&1; then
-      local url="https://github.com/Ive4/antigravity-git-worktree/releases/latest/download/${asset_name}"
+      local url="https://github.com/Ive4/agy-git/releases/latest/download/${asset_name}"
       curl -fsSL --connect-timeout 5 --max-time 25 -o "${dest_bin}.tmp" "$url" 2>/dev/null \
         && mv "${dest_bin}.tmp" "$dest_bin" \
         || rm -f "${dest_bin}.tmp"

@@ -60,7 +60,7 @@ export function resolveSharedHostPrefsPath({ homeDir } = {}) {
 /**
  * 解析当前运行模式下的偏好持久化文件路径。
  * 优先使用显式传入路径；其次读取宿主注入的 `ANTIGRAVITY_EXECUTABLE_DATA_DIR/prefs.json`；
- * Standalone 模式下默认写入 `os.tmpdir()/antigravity-git-worktree-prefs.json`。
+ * Standalone 模式下默认写入 `os.tmpdir()/agy-git-prefs.json`。
  *
  * @param {string | null | undefined} [customPath] 显式覆写路径（供测试注入）
  * @returns {string} 偏好 JSON 文件绝对路径

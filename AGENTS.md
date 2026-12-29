@@ -12,7 +12,7 @@
 
 ### Issue tracker
 
-GitHub Issues on `Lynn-zy/antigravity-git-worktree` (via `gh` CLI). See `docs/agents/issue-tracker.md`.
+GitHub Issues on `Ive4/agy-git` (via `gh` CLI). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

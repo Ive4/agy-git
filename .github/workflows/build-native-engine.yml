@@ -116,12 +116,12 @@ jobs:
 
       - name: Generate SHA256SUMS.txt
         working-directory: release-assets
-        run: sha256sum antigravity-git-worktree-v*.bundle.gz ag-git-engine-* > SHA256SUMS.txt
+        run: sha256sum agy-git-v*.bundle.gz ag-git-engine-* > SHA256SUMS.txt
 
       - name: Upload assets to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            release-assets/antigravity-git-worktree-v*.bundle.gz
+            release-assets/agy-git-v*.bundle.gz
             release-assets/ag-git-engine-*
             release-assets/SHA256SUMS.txt

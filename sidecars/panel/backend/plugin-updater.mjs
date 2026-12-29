@@ -764,7 +764,7 @@ async function restoreRuntimeBackup(backupDir, targetRootDir, platform) {
 }
 
 /**
- * 创建 Git Graph（`antigravity-git-worktree`）GitHub Releases 自更新控制器。
+ * 创建 Git Graph（`agy-git`）GitHub Releases 自更新控制器。
  * 仅跟踪稳定 `vX.Y.Z` 标签；开发软链接或 Git 检出目录仅检查不覆写。
  *
  * @param {{
