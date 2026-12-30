@@ -35,6 +35,7 @@ import {
   queryCommitDetail,
   queryCommitStats,
   queryReposOverview,
+  queryWorkingTreeFileDiff,
   queryWorktreeStatus,
   withHeadInfo,
 } from './git-queries.mjs';
@@ -88,6 +89,7 @@ export const API_ROUTES = Object.freeze([
   '/api/changes/discard',
   '/api/changes/ignore',
   '/api/changes/unignore',
+  '/api/changes/diff',
   '/api/commit',
   '/api/commit/generate-message',
   '/api/remote/fetch',
@@ -2114,6 +2116,47 @@ export function createApiRouter(deps) {
     return { ...result, revision };
   };
 
+  const handleChangesDiff = async (rawBody, context) => {
+    const body = assertPlainObject(rawBody);
+    const worktreePath = assertRequiredNonEmptyString(body.worktreePath, 'worktreePath');
+    const filePath = assertRequiredNonEmptyString(body.path, 'path');
+    const origPath = body.origPath == null ? null : assertRequiredNonEmptyString(body.origPath, 'origPath');
+    const scope = assertRequiredNonEmptyString(body.scope, 'scope');
+    if (scope !== 'staged' && scope !== 'unstaged' && scope !== 'conflicted') {
+      throw new AppError(ERROR_CODES.INVALID_REQUEST, 'scope must be "staged", "unstaged", or "conflicted".');
+    }
+    const untracked = assertOptionalBoolean(body.untracked, 'untracked') ?? false;
+    const workspaceUris = assertWorkspaceUris(body.workspaceUris);
+
+    let contextLines;
+    if (body.contextLines !== undefined) {
+      if (typeof body.contextLines !== 'number' || !Number.isInteger(body.contextLines)) {
+        throw new AppError(ERROR_CODES.INVALID_REQUEST, 'contextLines must be an integer.');
+      }
+      contextLines = body.contextLines;
+    }
+
+    if (context?.fixture === 'mock') {
+      return mockFixture.getWorkingTreeFileDiff({
+        worktreePath,
+        path: filePath,
+        origPath,
+        scope,
+        untracked,
+        contextLines,
+      });
+    }
+
+    const repo = await resolveAuthorizedRepo({ worktreePath, workspaceUris });
+    return queryWorkingTreeFileDiff(repo.worktreePath, {
+      path: filePath,
+      origPath,
+      scope,
+      untracked,
+      contextLines,
+    });
+  };
+
   const handleReposOverview = async (rawBody, context) => {
     const body = assertPlainObject(rawBody);
     const worktreePaths = assertOptionalStringArray(body.worktreePaths, 'worktreePaths');
@@ -2351,6 +2394,7 @@ export function createApiRouter(deps) {
     ['/api/changes/discard', handleDiscard],
     ['/api/changes/ignore', handleChangesIgnore],
     ['/api/changes/unignore', handleChangesUnignore],
+    ['/api/changes/diff', handleChangesDiff],
     ['/api/commit', handleCommit],
     ['/api/commit/generate-message', handleGenerateCommitMessage],
     ['/api/remote/fetch', handleRemoteFetch],

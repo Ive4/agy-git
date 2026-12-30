@@ -55,7 +55,22 @@ import {
 import { describeReposDock } from '../../sidecars/panel/public/modules/repos-dock.js';
 import { buildIgnorePatternOptions } from '../../sidecars/panel/public/modules/ignore-popover.js';
 import { describeComposerContext } from '../../sidecars/panel/public/modules/changes-view.js';
+import {
+  buildDiffNavigationList,
+  computeInlineLineDiff,
+  findDualScopePartner,
+  formatByteSize,
+  pairHunkLinesForInlineDiff,
+} from '../../sidecars/panel/public/modules/diff-viewer.js';
 import { resolveRefsForBadge } from '../../sidecars/panel/public/modules/graph-view.js';
+import {
+  shouldPromptDivergedBeforePush,
+  shouldPromptDivergedBeforeUpdate,
+  shouldPromptDivergedBeforeSync,
+  describeDivergedRecovery,
+  formatSyncOutcomeToast,
+  describeBatchDivergedItems,
+} from '../../sidecars/panel/public/modules/diverged-recovery.js';
 import { createPeriodicAutoFetchController } from '../../sidecars/panel/public/app.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -976,9 +991,11 @@ test('public-bundle: registers V2 modules, excludes retired modules, and compile
     'modules/branches-view.js',
     'modules/branch-picker.js',
     'modules/changes-view.js',
+    'modules/diff-viewer.js',
     'modules/graph-view.js',
     'modules/progress-bar.js',
     'modules/toast.js',
+    'modules/diverged-recovery.js',
     'app.js',
   ]) {
     assert.ok(PANEL_APP_MODULES.includes(mod), `Missing ${mod} in PANEL_APP_MODULES`);
@@ -1284,6 +1301,223 @@ test('V2.2: buildIgnorePatternOptions, describeReposDock overview/onlyDirty/aggr
   assert.equal(ctx.otherActiveRepos[0].id, 'repo-b');
   assert.equal(ctx.statusText, tZh('composer.stagedRatio', { staged: 1, total: 2 }));
   assert.equal(ctx.otherReposLabel, tZh('composer.otherReposActive', { count: 1 }));
+});
+
+test('diverged-recovery: prechecks, modal descriptions, sync outcome toasts, batch extraction, and header aheadChip tooltip', () => {
+  const tZh = createTranslator('zh-CN');
+  const tEn = createTranslator('en');
+
+  const baseRepo = {
+    worktreePath: '/ws/demo',
+    branch: 'main',
+    upstream: 'origin/main',
+    isBare: false,
+    isDetached: false,
+    isUnborn: false,
+    ahead: 2,
+    behind: 3,
+    remotes: ['origin'],
+  };
+
+  // Precheck boundaries
+  assert.equal(shouldPromptDivergedBeforePush(baseRepo), true);
+  assert.equal(shouldPromptDivergedBeforePush({ ...baseRepo, behind: 0 }), false);
+  assert.equal(shouldPromptDivergedBeforePush({ ...baseRepo, ahead: 0, behind: 1 }), true);
+  assert.equal(shouldPromptDivergedBeforePush({ ...baseRepo, upstream: null }), false);
+  assert.equal(shouldPromptDivergedBeforePush({ ...baseRepo, isBare: true }), false);
+  assert.equal(shouldPromptDivergedBeforePush({ ...baseRepo, isDetached: true }), false);
+  assert.equal(shouldPromptDivergedBeforePush({ ...baseRepo, isUnborn: true }), false);
+  assert.equal(shouldPromptDivergedBeforePush(null), false);
+
+  assert.equal(shouldPromptDivergedBeforeUpdate(baseRepo, 'ff-only'), true);
+  assert.equal(shouldPromptDivergedBeforeUpdate(baseRepo, 'merge'), false);
+  assert.equal(shouldPromptDivergedBeforeUpdate(baseRepo, 'rebase'), false);
+  assert.equal(shouldPromptDivergedBeforeUpdate({ ...baseRepo, ahead: 0 }, 'ff-only'), false);
+  assert.equal(shouldPromptDivergedBeforeUpdate({ ...baseRepo, behind: 0 }, 'ff-only'), false);
+  assert.equal(shouldPromptDivergedBeforeUpdate({ ...baseRepo, upstream: null }, 'ff-only'), false);
+
+  assert.equal(shouldPromptDivergedBeforeSync(baseRepo, 'ff-only'), true);
+  assert.equal(shouldPromptDivergedBeforeSync(baseRepo, 'merge'), false);
+  assert.equal(shouldPromptDivergedBeforeSync({ ...baseRepo, behind: 0 }, 'ff-only'), false);
+
+  // describeDivergedRecovery: push / update / sync, defaultStrategy, autoPush, trackedDirtyCount, behindUnknown, zh/en
+  const pushMerge = describeDivergedRecovery({
+    mode: 'push',
+    repo: { ...baseRepo, behind: 0 },
+    defaultStrategy: 'merge',
+    autoStash: true,
+    trackedDirtyCount: 0,
+    t: tZh,
+  });
+  assert.equal(pushMerge.title, tZh('modal.diverged.pushTitle'));
+  assert.equal(pushMerge.autoPush, true);
+  assert.equal(pushMerge.behindUnknown, true);
+  assert.equal(pushMerge.preferredStrategy, 'merge');
+  assert.equal(pushMerge.showAutoStashToggle, false);
+  assert.equal(pushMerge.choices[0].strategy, 'merge');
+  assert.equal(pushMerge.choices[0].primary, true);
+  assert.equal(pushMerge.choices[0].badge, tZh('modal.diverged.badgeDefault'));
+  assert.equal(pushMerge.choices[0].label, tZh('modal.diverged.mergeAndPush'));
+  assert.equal(pushMerge.choices[1].strategy, 'rebase');
+  assert.equal(pushMerge.choices[1].primary, false);
+  assert.equal(pushMerge.choices[1].badge, '');
+
+  const updateFfDirty = describeDivergedRecovery({
+    mode: 'update',
+    repo: baseRepo,
+    defaultStrategy: 'ff-only',
+    autoStash: false,
+    trackedDirtyCount: 2,
+    t: tEn,
+  });
+  assert.equal(updateFfDirty.title, tEn('modal.diverged.updateTitle'));
+  assert.equal(updateFfDirty.autoPush, false);
+  assert.equal(updateFfDirty.behindUnknown, false);
+  assert.equal(updateFfDirty.autoStash, false);
+  assert.equal(updateFfDirty.showAutoStashToggle, true);
+  assert.equal(updateFfDirty.autoStashLabel, tEn('modal.diverged.autoStashToggle', { count: 2 }));
+  assert.equal(updateFfDirty.choices[0].badge, tEn('modal.diverged.badgeRecommended'));
+  assert.equal(updateFfDirty.choices[0].label, tEn('modal.diverged.mergeOnly'));
+  assert.equal(updateFfDirty.choices[1].label, tEn('modal.diverged.rebaseOnly'));
+
+  const syncRebase = describeDivergedRecovery({
+    mode: 'sync',
+    repo: baseRepo,
+    defaultStrategy: 'rebase',
+    autoPush: true,
+    t: tZh,
+  });
+  assert.equal(syncRebase.title, tZh('modal.diverged.syncTitle'));
+  assert.equal(syncRebase.preferredStrategy, 'rebase');
+  assert.equal(syncRebase.choices[0].primary, false);
+  assert.equal(syncRebase.choices[0].badge, '');
+  assert.equal(syncRebase.choices[1].primary, true);
+  assert.equal(syncRebase.choices[1].badge, tZh('modal.diverged.badgeDefault'));
+
+  // formatSyncOutcomeToast covers all 7 branches
+  assert.deepEqual(
+    formatSyncOutcomeToast({ outcome: 'updated', strategy: 'merge', pushed: true }, tZh),
+    { variant: 'success', message: tZh('sync.mergedAndPushedToast'), detail: '' },
+  );
+  assert.deepEqual(
+    formatSyncOutcomeToast({ outcome: 'updated', strategy: 'rebase', pushed: true }, tZh),
+    { variant: 'success', message: tZh('sync.rebasedAndPushedToast'), detail: '' },
+  );
+  assert.deepEqual(
+    formatSyncOutcomeToast({ outcome: 'up-to-date', strategy: 'merge', pushed: true }, tZh),
+    { variant: 'success', message: tZh('sync.pushedToast'), detail: '' },
+  );
+  assert.deepEqual(
+    formatSyncOutcomeToast({ outcome: 'updated', strategy: 'merge', pushed: false }, tZh),
+    { variant: 'success', message: tZh('update.updatedToast'), detail: '' },
+  );
+  assert.deepEqual(
+    formatSyncOutcomeToast({ outcome: 'up-to-date', strategy: 'merge', pushed: false }, tZh),
+    { variant: 'info', message: tZh('update.upToDateToast'), detail: '' },
+  );
+  assert.deepEqual(
+    formatSyncOutcomeToast({ outcome: 'conflict', operation: 'merge', autoStashed: true }, tZh),
+    { variant: 'warning', message: tZh('update.conflictToast'), detail: tZh('conflict.autoStashAfterConflict') },
+  );
+  assert.deepEqual(
+    formatSyncOutcomeToast({ outcome: 'conflict', operation: 'stash-pop', autoStashed: true }, tZh),
+    { variant: 'warning', message: tZh('update.stashPopConflictToast'), detail: '' },
+  );
+  assert.equal(formatSyncOutcomeToast(null, tZh), null);
+
+  // describeBatchDivergedItems handles both batchUpdateRepos and batchCommitWorktrees shapes
+  const batchRes = describeBatchDivergedItems([
+    { repoName: 'repo-a', worktreePath: '/ws/a', outcome: 'failed', code: 'NON_FAST_FORWARD' },
+    { name: 'wt-b', branch: 'feat/b', worktreePath: '/ws/b', outcome: 'committed', pushError: { code: 'NON_FAST_FORWARD' } },
+    { repoName: 'repo-c', worktreePath: '/ws/c', outcome: 'failed', code: 'AUTH_REQUIRED' },
+    { repoName: 'repo-no-path', outcome: 'failed', code: 'NON_FAST_FORWARD' },
+    { repoName: 'repo-ok', worktreePath: '/ws/ok', outcome: 'updated' },
+  ]);
+  assert.deepEqual(batchRes, {
+    count: 2,
+    items: [
+      { name: 'repo-a', branch: '', worktreePath: '/ws/a' },
+      { name: 'wt-b', branch: 'feat/b', worktreePath: '/ws/b' },
+    ],
+  });
+
+  // header-view aheadChip tooltip differentiates diverged vs normal ahead
+  const headerDiv = describeHeaderState({
+    repositories: [baseRepo],
+    activeRepo: baseRepo,
+    t: tZh,
+  });
+  assert.equal(headerDiv.aheadChip?.title, tZh('header.aheadChipDivergedTitle', { ahead: 2, behind: 3 }));
+
+  const headerAhead = describeHeaderState({
+    repositories: [{ ...baseRepo, behind: 0 }],
+    activeRepo: { ...baseRepo, behind: 0 },
+    t: tZh,
+  });
+  assert.equal(headerAhead.aheadChip?.title, tZh('header.aheadChipTitle', { count: 2 }));
+});
+
+test('diff-viewer: icons, navigation list, dual-scope partner, inline diff, hunk pairing, and byte formatting', () => {
+  const mockDoc = createMockDocument();
+  for (const iconName of ['arrowLeft', 'chevronLeft', 'fileDiff', 'wrapText']) {
+    assert.ok(Object.hasOwn(ICON_SVG_SPECS, iconName), `Missing diff icon: ${iconName}`);
+    assert.equal(createIcon(mockDoc, iconName).attributes.get('data-icon'), iconName);
+  }
+
+  const changes = {
+    conflicted: [{ path: 'c.txt', status: 'UU' }],
+    staged: [{ path: 'mm.js', status: 'M' }, { path: 'r.js', origPath: 'old.js', status: 'R' }],
+    unstaged: [{ path: 'mm.js', status: 'M' }, { path: 'new.js', status: 'U', untracked: true }],
+  };
+  const nav = buildDiffNavigationList(changes);
+  assert.deepEqual(
+    nav.map((item) => [item.groupKey, item.path, item.origPath, item.untracked]),
+    [
+      ['conflicted', 'c.txt', null, false],
+      ['staged', 'mm.js', null, false],
+      ['staged', 'r.js', 'old.js', false],
+      ['unstaged', 'mm.js', null, false],
+      ['unstaged', 'new.js', null, true],
+    ],
+  );
+  assert.deepEqual(findDualScopePartner(changes, 'mm.js'), { hasStaged: true, hasUnstaged: true });
+  assert.deepEqual(findDualScopePartner(changes, 'new.js'), { hasStaged: false, hasUnstaged: true });
+  assert.deepEqual(findDualScopePartner(changes, 'missing.js'), { hasStaged: false, hasUnstaged: false });
+
+  // 行内 diff
+  const inline = computeInlineLineDiff('const status = "pending";', 'const status = "ready";');
+  assert.ok(inline);
+  assert.deepEqual(
+    inline.oldSegments.filter((s) => s.changed).map((s) => s.text),
+    ['pending'],
+  );
+  assert.deepEqual(
+    inline.newSegments.filter((s) => s.changed).map((s) => s.text),
+    ['ready'],
+  );
+  // 过长行跳过
+  assert.equal(computeInlineLineDiff('a'.repeat(501), 'b'.repeat(501)), null);
+  // 差异比例过高跳过
+  assert.equal(computeInlineLineDiff('completely different alpha', 'totally unrelated omega'), null);
+
+  // hunk 配对
+  const pairMap = pairHunkLinesForInlineDiff([
+    { type: 'context', content: 'start' },
+    { type: 'del', content: 'const val = 1;' },
+    { type: 'add', content: 'const val = 2;' },
+    { type: 'add', content: 'const extra = true;' },
+  ]);
+  assert.ok(pairMap.has(1));
+  assert.ok(pairMap.has(2));
+  assert.equal(pairMap.has(3), false);
+
+  // 字节格式化
+  assert.equal(formatByteSize(0), '0 B');
+  assert.equal(formatByteSize(512), '512 B');
+  assert.equal(formatByteSize(1536), '1.5 KB');
+  assert.equal(formatByteSize(14320), '14 KB');
+  assert.equal(formatByteSize(2 * 1024 * 1024), '2.0 MB');
+  assert.equal(formatByteSize(null), '');
 });
 
 

@@ -23,6 +23,12 @@ export const AUTO_STASH_MESSAGE = 'antigravity-update-autostash';
 export const MAX_STATUS_ENTRIES = 5_000;
 export const DEFAULT_GRAPH_LIMIT = 150;
 export const MAX_GRAPH_LIMIT = 2000;
+export const MAX_DIFF_BYTES = 512 * 1024;
+export const MAX_DIFF_LINES = 3_000;
+const BINARY_PROBE_BYTES = 8_192;
+const DIFF_SCOPES = new Set(['staged', 'unstaged', 'conflicted']);
+const BINARY_DIFF_LINE_PATTERN = /^(?:Binary files .* differ|GIT binary patch)$/;
+const HUNK_HEADER_PATTERN = /^(@{2,})\s+(.+?)\s+\1(?:\s?(.*))?$/;
 
 const LOG_FORMAT = '%H%x1f%P%x1f%D%x1f%an%x1f%ae%x1f%at%x1f%s';
 const SHA_PATTERN = /^[0-9a-f]{7,64}$/i;
@@ -2218,6 +2224,559 @@ export async function queryReposOverview(params = {}) {
   return {
     repos: items,
     fetchedAt: Date.now(),
+  };
+}
+
+function normalizeDiffLineEnding(line) {
+  return line.endsWith('\r') ? line.slice(0, -1) : line;
+}
+
+function parseHunkRangeSpec(spec, markerWidth) {
+  if (markerWidth >= 2) {
+    const plusMatch = spec.match(/\+(\d+)(?:,(\d+))?(?:\s|$)/);
+    const newStart = plusMatch ? Number.parseInt(plusMatch[1], 10) : 1;
+    const newLines = plusMatch && plusMatch[2] !== undefined ? Number.parseInt(plusMatch[2], 10) : 1;
+    return { oldStart: 0, oldLines: 0, newStart, newLines };
+  }
+  const match = spec.match(/^-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?$/);
+  if (!match) {
+    return { oldStart: 1, oldLines: 0, newStart: 1, newLines: 0 };
+  }
+  return {
+    oldStart: Number.parseInt(match[1], 10),
+    oldLines: match[2] !== undefined ? Number.parseInt(match[2], 10) : 1,
+    newStart: Number.parseInt(match[3], 10),
+    newLines: match[4] !== undefined ? Number.parseInt(match[4], 10) : 1,
+  };
+}
+
+/**
+ * 解析 Git unified diff（标准 `@@` 与冲突 combined `@@@`）文本为结构化 hunk 数组。
+ * 纯函数，可在无 Git/无文件系统环境下直接测试。
+ *
+ * @param {string} rawText `git diff` 原始 UTF-8 输出
+ * @param {{ maxLines?: number }} [options] 解析选项
+ * @returns {{
+ *   kind: 'text' | 'binary' | 'empty',
+ *   isBinary: boolean,
+ *   hunks: Array<{
+ *     header: string,
+ *     oldStart: number,
+ *     oldLines: number,
+ *     newStart: number,
+ *     newLines: number,
+ *     sectionHeading: string,
+ *     lines: Array<{ type: 'context' | 'add' | 'del' | 'meta', oldLine: number | null, newLine: number | null, content: string }>
+ *   }>,
+ *   additions: number,
+ *   deletions: number,
+ *   truncated: boolean,
+ *   truncatedReason: 'lines' | null
+ * }} 解析结果
+ */
+export function parseUnifiedDiff(rawText, options = {}) {
+  const maxLines = Number.isInteger(options.maxLines) && options.maxLines > 0
+    ? options.maxLines
+    : MAX_DIFF_LINES;
+
+  if (typeof rawText !== 'string' || rawText.length === 0) {
+    return {
+      kind: 'empty',
+      isBinary: false,
+      hunks: [],
+      additions: 0,
+      deletions: 0,
+      truncated: false,
+      truncatedReason: null,
+    };
+  }
+
+  const rawLines = rawText.split('\n');
+  if (rawLines.length > 0 && rawLines[rawLines.length - 1] === '') {
+    rawLines.pop();
+  }
+
+  const hunks = [];
+  let currentHunk = null;
+  let markerWidth = 1;
+  let curOld = 0;
+  let curNew = 0;
+  let additions = 0;
+  let deletions = 0;
+  let totalLines = 0;
+  let truncated = false;
+
+  for (let i = 0; i < rawLines.length; i += 1) {
+    const line = normalizeDiffLineEnding(rawLines[i]);
+
+    if (!currentHunk && BINARY_DIFF_LINE_PATTERN.test(line)) {
+      return {
+        kind: 'binary',
+        isBinary: true,
+        hunks: [],
+        additions: 0,
+        deletions: 0,
+        truncated: false,
+        truncatedReason: null,
+      };
+    }
+
+    const headerMatch = HUNK_HEADER_PATTERN.exec(line);
+    if (headerMatch) {
+      if (totalLines >= maxLines) {
+        truncated = true;
+        break;
+      }
+      markerWidth = headerMatch[1].length - 1;
+      const { oldStart, oldLines, newStart, newLines } = parseHunkRangeSpec(headerMatch[2], markerWidth);
+      const sectionHeading = (headerMatch[3] ?? '').trim();
+      curOld = oldStart;
+      curNew = newStart;
+      currentHunk = {
+        header: line,
+        oldStart,
+        oldLines,
+        newStart,
+        newLines,
+        sectionHeading,
+        lines: [],
+      };
+      hunks.push(currentHunk);
+      continue;
+    }
+
+    if (!currentHunk) {
+      continue;
+    }
+
+    // 新的 diff 文件头意味着前一个 hunk 已结束（防御性处理多段输出）
+    if (line.startsWith('diff --git ')) {
+      currentHunk = null;
+      continue;
+    }
+
+    if (totalLines >= maxLines) {
+      truncated = true;
+      break;
+    }
+
+    if (line.startsWith('\\')) {
+      currentHunk.lines.push({
+        type: 'meta',
+        oldLine: null,
+        newLine: null,
+        content: line,
+      });
+      totalLines += 1;
+      continue;
+    }
+
+    if (markerWidth >= 2) {
+      const prefix = line.slice(0, markerWidth);
+      const content = line.slice(markerWidth);
+      if (prefix.includes('+')) {
+        currentHunk.lines.push({
+          type: 'add',
+          oldLine: null,
+          newLine: curNew,
+          content,
+        });
+        curNew += 1;
+        additions += 1;
+      } else if (prefix.includes('-')) {
+        currentHunk.lines.push({
+          type: 'del',
+          oldLine: null,
+          newLine: null,
+          content,
+        });
+        deletions += 1;
+      } else {
+        currentHunk.lines.push({
+          type: 'context',
+          oldLine: null,
+          newLine: curNew,
+          content,
+        });
+        curNew += 1;
+      }
+      totalLines += 1;
+      continue;
+    }
+
+    const firstChar = line[0];
+    if (firstChar === '+') {
+      currentHunk.lines.push({
+        type: 'add',
+        oldLine: null,
+        newLine: curNew,
+        content: line.slice(1),
+      });
+      curNew += 1;
+      additions += 1;
+    } else if (firstChar === '-') {
+      currentHunk.lines.push({
+        type: 'del',
+        oldLine: curOld,
+        newLine: null,
+        content: line.slice(1),
+      });
+      curOld += 1;
+      deletions += 1;
+    } else if (firstChar === ' ' || line.length === 0) {
+      currentHunk.lines.push({
+        type: 'context',
+        oldLine: curOld,
+        newLine: curNew,
+        content: line.length > 0 ? line.slice(1) : '',
+      });
+      curOld += 1;
+      curNew += 1;
+    } else {
+      // 非法/尾随元信息行不再归属当前 hunk
+      continue;
+    }
+    totalLines += 1;
+  }
+
+  return {
+    kind: hunks.length === 0 ? 'empty' : 'text',
+    isBinary: false,
+    hunks,
+    additions,
+    deletions,
+    truncated,
+    truncatedReason: truncated ? 'lines' : null,
+  };
+}
+
+async function readUntrackedOrRawFileAsDiff(fullPath, relPath, {
+  origPath = null,
+  scope,
+  isUntracked,
+  maxBytes,
+  maxLines,
+}) {
+  const fh = await fs.open(fullPath, 'r');
+  try {
+    const stat = await fh.stat();
+    const fileSizeBytes = Number.isFinite(stat.size) ? stat.size : null;
+    if (stat.size === 0) {
+      return {
+        path: relPath,
+        origPath,
+        scope,
+        kind: 'empty',
+        isUntracked,
+        isBinary: false,
+        truncated: false,
+        truncatedReason: null,
+        additions: 0,
+        deletions: 0,
+        fileSizeBytes: 0,
+        hunks: [],
+      };
+    }
+
+    const readLen = maxBytes + 1;
+    const buffer = Buffer.allocUnsafe(readLen);
+    let bytesRead = 0;
+    while (bytesRead < readLen) {
+      const { bytesRead: chunkRead } = await fh.read(buffer, bytesRead, readLen - bytesRead, bytesRead);
+      if (chunkRead === 0) break;
+      bytesRead += chunkRead;
+    }
+
+    const probeLen = Math.min(bytesRead, BINARY_PROBE_BYTES);
+    for (let i = 0; i < probeLen; i += 1) {
+      if (buffer[i] === 0x00) {
+        return {
+          path: relPath,
+          origPath,
+          scope,
+          kind: 'binary',
+          isUntracked,
+          isBinary: true,
+          truncated: false,
+          truncatedReason: null,
+          additions: 0,
+          deletions: 0,
+          fileSizeBytes,
+          hunks: [],
+        };
+      }
+    }
+
+    const sizeTruncated = bytesRead > maxBytes;
+    const contentBuffer = buffer.subarray(0, Math.min(bytesRead, maxBytes));
+    let text = contentBuffer.toString('utf8');
+    if (sizeTruncated) {
+      const lastNewline = text.lastIndexOf('\n');
+      if (lastNewline >= 0) {
+        text = text.slice(0, lastNewline);
+      }
+    } else if (text.endsWith('\n')) {
+      text = text.slice(0, -1);
+    }
+
+    const allLines = text.split('\n').map(normalizeDiffLineEnding);
+    const linesTruncated = allLines.length > maxLines;
+    const shownLines = linesTruncated ? allLines.slice(0, maxLines) : allLines;
+    const lineCount = shownLines.length;
+    const truncated = sizeTruncated || linesTruncated;
+    const truncatedReason = sizeTruncated ? 'size' : (linesTruncated ? 'lines' : null);
+
+    return {
+      path: relPath,
+      origPath,
+      scope,
+      kind: 'text',
+      isUntracked,
+      isBinary: false,
+      truncated,
+      truncatedReason,
+      additions: isUntracked ? lineCount : 0,
+      deletions: 0,
+      fileSizeBytes,
+      hunks: [
+        {
+          header: `@@ -0,0 +1,${lineCount} @@`,
+          oldStart: 0,
+          oldLines: 0,
+          newStart: 1,
+          newLines: lineCount,
+          sectionHeading: '',
+          lines: shownLines.map((content, idx) => ({
+            type: isUntracked ? 'add' : 'context',
+            oldLine: null,
+            newLine: idx + 1,
+            content,
+          })),
+        },
+      ],
+    };
+  } finally {
+    await fh.close();
+  }
+}
+
+async function runBoundedGitDiff(worktreePath, args, { maxBytes, timeoutMs, runReadFn }) {
+  const chunks = [];
+  let totalBytes = 0;
+  let sizeTruncated = false;
+
+  await runReadFn(args, {
+    cwd: worktreePath,
+    timeoutMs,
+    onStdout: (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      if (totalBytes + buf.length > maxBytes) {
+        const remaining = maxBytes - totalBytes;
+        if (remaining > 0) {
+          chunks.push(buf.subarray(0, remaining));
+          totalBytes += remaining;
+        }
+        sizeTruncated = true;
+        return true;
+      }
+      chunks.push(buf);
+      totalBytes += buf.length;
+      return false;
+    },
+  });
+
+  let rawText = Buffer.concat(chunks, totalBytes).toString('utf8');
+  if (sizeTruncated) {
+    const lastNewline = rawText.lastIndexOf('\n');
+    if (lastNewline >= 0) {
+      rawText = rawText.slice(0, lastNewline + 1);
+    }
+  }
+  return { rawText, sizeTruncated };
+}
+
+/**
+ * 查询工作树内单个未提交文件（已暂存 / 未暂存 / 未跟踪 / 冲突）的结构化行级 Diff。
+ * 严格校验路径边界与字节/行数上限，防止超大文件或二进制文件拖垮面板。
+ *
+ * @param {string} worktreePath Worktree 根目录路径
+ * @param {{
+ *   path: string,
+ *   origPath?: string | null,
+ *   scope: 'staged' | 'unstaged' | 'conflicted',
+ *   untracked?: boolean,
+ *   contextLines?: number,
+ *   maxBytes?: number,
+ *   maxLines?: number,
+ *   timeoutMs?: number,
+ *   runGitRead?: typeof runGitRead
+ * }} options 查询选项
+ */
+export async function queryWorkingTreeFileDiff(worktreePath, options = {}) {
+  const rawPath = options.path;
+  const rawOrigPath = options.origPath ?? null;
+  const scope = options.scope;
+  const untracked = Boolean(options.untracked);
+  const maxBytes = Number.isInteger(options.maxBytes) && options.maxBytes > 0
+    ? options.maxBytes
+    : MAX_DIFF_BYTES;
+  const maxLines = Number.isInteger(options.maxLines) && options.maxLines > 0
+    ? options.maxLines
+    : MAX_DIFF_LINES;
+  const runReadFn = options.runGitRead ?? runGitRead;
+
+  if (!DIFF_SCOPES.has(scope)) {
+    throw new AppError(ERROR_CODES.INVALID_REQUEST, 'scope must be "staged", "unstaged", or "conflicted".');
+  }
+  if (typeof rawPath !== 'string' || rawPath.length === 0) {
+    throw new AppError(ERROR_CODES.INVALID_REQUEST, 'path must be a non-empty string.');
+  }
+
+  let effectiveContext = 3;
+  if (options.contextLines !== undefined) {
+    const parsedCtx = Number(options.contextLines);
+    if (!Number.isInteger(parsedCtx)) {
+      throw new AppError(ERROR_CODES.INVALID_REQUEST, 'contextLines must be an integer.');
+    }
+    effectiveContext = Math.min(20, Math.max(0, parsedCtx));
+  }
+
+  const rawTrailingSlash = rawPath.endsWith('/');
+  const validationPath = rawTrailingSlash ? rawPath.replace(/\/+$/, '') : rawPath;
+  const resolvePath = createWorktreePathResolver(worktreePath);
+  const resolved = resolvePath(validationPath);
+  const resolvedOrigPath = rawOrigPath ? resolvePath(rawOrigPath).relativePath : null;
+
+  let isDirectory = rawTrailingSlash;
+  if (!isDirectory && resolved.exists) {
+    try {
+      const stat = await fs.lstat(resolved.fullPath);
+      if (stat.isDirectory()) {
+        isDirectory = true;
+      }
+    } catch {
+      // 文件在检查间隙被移除时按非目录处理
+    }
+  }
+
+  if (isDirectory) {
+    return {
+      path: rawTrailingSlash ? `${resolved.relativePath}/` : resolved.relativePath,
+      origPath: resolvedOrigPath,
+      scope,
+      kind: 'directory',
+      isUntracked: untracked,
+      isBinary: false,
+      truncated: false,
+      truncatedReason: null,
+      additions: 0,
+      deletions: 0,
+      fileSizeBytes: null,
+      hunks: [],
+    };
+  }
+
+  if (scope === 'unstaged' && untracked) {
+    if (!resolved.exists) {
+      return {
+        path: resolved.relativePath,
+        origPath: resolvedOrigPath,
+        scope,
+        kind: 'empty',
+        isUntracked: true,
+        isBinary: false,
+        truncated: false,
+        truncatedReason: null,
+        additions: 0,
+        deletions: 0,
+        fileSizeBytes: 0,
+        hunks: [],
+      };
+    }
+    return readUntrackedOrRawFileAsDiff(resolved.fullPath, resolved.relativePath, {
+      origPath: resolvedOrigPath,
+      scope,
+      isUntracked: true,
+      maxBytes,
+      maxLines,
+    });
+  }
+
+  let args;
+  if (scope === 'staged') {
+    const paths = resolvedOrigPath && resolvedOrigPath !== resolved.relativePath
+      ? [resolvedOrigPath, resolved.relativePath]
+      : [resolved.relativePath];
+    args = buildGitArgs('diff', {
+      flags: ['--cached', '--no-color', '--no-ext-diff', '-M', `-U${effectiveContext}`],
+      paths,
+    });
+  } else {
+    args = buildGitArgs('diff', {
+      flags: ['--no-color', '--no-ext-diff', `-U${effectiveContext}`],
+      paths: [resolved.relativePath],
+    });
+  }
+
+  const { rawText, sizeTruncated } = await runBoundedGitDiff(worktreePath, args, {
+    maxBytes,
+    timeoutMs: options.timeoutMs,
+    runReadFn,
+  });
+
+  const parsed = parseUnifiedDiff(rawText, { maxLines });
+
+  if (parsed.kind === 'empty' && !sizeTruncated) {
+    if (scope === 'unstaged' && !untracked && resolved.exists) {
+      const lsArgs = buildGitArgs('ls-files', {
+        flags: ['--others', '--exclude-standard'],
+        paths: [resolved.relativePath],
+      });
+      const lsResult = await runReadFn(lsArgs, { cwd: worktreePath, timeoutMs: options.timeoutMs });
+      if (lsResult.stdoutText.trim().length > 0) {
+        return readUntrackedOrRawFileAsDiff(resolved.fullPath, resolved.relativePath, {
+          origPath: resolvedOrigPath,
+          scope,
+          isUntracked: true,
+          maxBytes,
+          maxLines,
+        });
+      }
+    }
+    if (scope === 'conflicted' && resolved.exists) {
+      return readUntrackedOrRawFileAsDiff(resolved.fullPath, resolved.relativePath, {
+        origPath: resolvedOrigPath,
+        scope,
+        isUntracked: false,
+        maxBytes,
+        maxLines,
+      });
+    }
+  }
+
+  let fileSizeBytes = null;
+  if (parsed.isBinary && resolved.exists) {
+    try {
+      const stat = await fs.stat(resolved.fullPath);
+      fileSizeBytes = Number.isFinite(stat.size) ? stat.size : null;
+    } catch {
+      fileSizeBytes = null;
+    }
+  }
+
+  return {
+    path: resolved.relativePath,
+    origPath: resolvedOrigPath,
+    scope,
+    kind: parsed.kind,
+    isUntracked: false,
+    isBinary: parsed.isBinary,
+    truncated: parsed.truncated || sizeTruncated,
+    truncatedReason: sizeTruncated ? 'size' : parsed.truncatedReason,
+    additions: parsed.additions,
+    deletions: parsed.deletions,
+    fileSizeBytes,
+    hunks: parsed.hunks,
   };
 }
 

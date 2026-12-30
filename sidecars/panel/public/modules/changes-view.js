@@ -297,6 +297,7 @@ export const describeComposerContext = ({
  *   restoreFocus: (container: HTMLElement, savedFocus: { focusId: string | null, wasFocusVisible: boolean, group?: string, index?: number } | null) => void,
  *   openModal: (config: Record<string, any>) => void,
  *   onOpenFile: (file: Record<string, any>, anchorEl: Element) => void,
+ *   onOpenDiff?: (payload: { file: Record<string, any>, groupKey: 'conflicted' | 'staged' | 'unstaged', repo: Record<string, any>, anchorEl: Element }) => void,
  *   onRequestIgnore?: (payload: { repo: Record<string, any>, filePath: string, tracked: boolean, source: string, anchorEl?: Element | null, clientX?: number | null, clientY?: number | null }) => void,
  *   onJumpToDirtyRepos?: () => void,
  *   onStage: (payload: { worktreePath: string, all: boolean, paths?: string[] }) => Promise<void>,
@@ -613,14 +614,14 @@ export const createChangesView = (elements, deps) => {
     const rowActions = doc.createElement('div');
     rowActions.className = 'gw-row-actions';
 
-    rowActions.append(
-      createActionButton({
-        iconName: 'goToFile',
-        title: t('action.openFile'),
-        focusId: `file-act:${groupKey}:open:${file.path}`,
-        onClick: () => deps.onOpenFile(file, rowEl),
-      }),
-    );
+    const openBtn = createActionButton({
+      iconName: 'goToFile',
+      title: t('action.openFile'),
+      focusId: `file-act:${groupKey}:open:${file.path}`,
+      onClick: () => deps.onOpenFile(file, rowEl),
+    });
+    openBtn.dataset.testid = 'file-open-btn';
+    rowActions.append(openBtn);
 
     if (isConflicted || groupKey === 'conflicted') {
       const resolveBtn = doc.createElement('button');
@@ -753,14 +754,20 @@ export const createChangesView = (elements, deps) => {
 
     rowEl.append(rowActions, statusBadge);
 
-    rowEl.addEventListener('click', () => {
+    const openRowTarget = () => {
+      if (typeof deps.onOpenDiff === 'function') {
+        deps.onOpenDiff({ file, groupKey, repo: activeRepo, anchorEl: rowEl });
+        return;
+      }
       deps.onOpenFile(file, rowEl);
-    });
+    };
+
+    rowEl.addEventListener('click', openRowTarget);
     rowEl.addEventListener('keydown', (event) => {
       if (event.target !== rowEl) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        deps.onOpenFile(file, rowEl);
+        openRowTarget();
       }
     });
     if (!isConflicted && groupKey !== 'conflicted' && typeof deps.onRequestIgnore === 'function') {
@@ -895,11 +902,30 @@ export const createChangesView = (elements, deps) => {
 
     headerEl.append(toggleBtn);
 
-    if (!isConflicted && files.length > 0) {
+    const hasDiffAction = typeof deps.onOpenDiff === 'function' && files.length > 0;
+    if ((!isConflicted && files.length > 0) || hasDiffAction) {
       const groupActions = doc.createElement('div');
       groupActions.className = 'gw-group-actions';
 
-      if (groupKey === 'staged') {
+      if (hasDiffAction) {
+        const diffGroupBtn = createActionButton({
+          iconName: 'fileDiff',
+          title: t('action.viewDiff'),
+          focusId: `group-act:${groupKey}:diff`,
+          onClick: () => {
+            deps.onOpenDiff({
+              file: files[0],
+              groupKey,
+              repo: activeRepo,
+              anchorEl: diffGroupBtn,
+            });
+          },
+        });
+        diffGroupBtn.dataset.testid = `group-diff-btn-${groupKey}`;
+        groupActions.append(diffGroupBtn);
+      }
+
+      if (!isConflicted && groupKey === 'staged') {
         groupActions.append(
           createActionButton({
             iconName: 'remove',

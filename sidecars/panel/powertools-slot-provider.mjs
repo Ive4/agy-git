@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { discoverRepositories, isPathInside, toFileUri, toPathKey } from './backend/discovery.mjs';
 import { commitChanges, fetchRepository, pushBranch } from './backend/git-mutations.mjs';
 import { queryBranches, queryReposOverview } from './backend/git-queries.mjs';
+import { ERROR_CODES } from './backend/git-runner.mjs';
 import {
   batchCommitWorktrees,
   checkoutBranch,
@@ -610,6 +611,7 @@ export function createSlotProviderHandler(deps = {}) {
           let succeeded = 0;
           let failed = 0;
           let conflicted = 0;
+          let diverged = 0;
 
           for (const repo of repos) {
             const ov = ovById.get(repo.id);
@@ -626,16 +628,26 @@ export function createSlotProviderHandler(deps = {}) {
                 });
                 if (res?.outcome === 'conflict') conflicted += 1;
                 else succeeded += 1;
-              } catch {
-                failed += 1;
+              } catch (err) {
+                if (err?.code === ERROR_CODES.NON_FAST_FORWARD) diverged += 1;
+                else failed += 1;
               }
             } else {
               if (ov.isDetached || ((ov.ahead || 0) <= 0 && ov.upstream)) continue;
               try {
                 await pushBranchFn({ worktreePath: repo.worktreePath, gitCommonDir: repo.gitCommonDir });
                 succeeded += 1;
-              } catch {
-                failed += 1;
+              } catch (err) {
+                if (err?.code === ERROR_CODES.NON_FAST_FORWARD) {
+                  diverged += 1;
+                  await fetchRepositoryFn({
+                    worktreePath: repo.worktreePath,
+                    gitCommonDir: repo.gitCommonDir,
+                    timeoutMs: 10_000,
+                  }).catch(() => {});
+                } else {
+                  failed += 1;
+                }
               }
             }
           }
@@ -643,8 +655,15 @@ export function createSlotProviderHandler(deps = {}) {
           const verb = actionId === 'pull-all' ? (isZh ? '已拉取' : 'Pulled') : (isZh ? '已推送' : 'Pushed');
           const parts = [`${verb} ${succeeded}`];
           if (conflicted > 0) parts.push(isZh ? `冲突 ${conflicted}` : `Conflict ${conflicted}`);
+          if (diverged > 0) {
+            parts.push(
+              actionId === 'pull-all'
+                ? (isZh ? `分叉需手动策略 ${diverged}` : `Diverged ${diverged}`)
+                : (isZh ? `分叉需拉取 ${diverged}` : `Diverged ${diverged}`),
+            );
+          }
           if (failed > 0) parts.push(isZh ? `失败 ${failed}` : `Failed ${failed}`);
-          const ok = failed === 0 && conflicted === 0;
+          const ok = failed === 0 && conflicted === 0 && diverged === 0;
           return {
             id,
             ok,
@@ -739,13 +758,28 @@ export function createSlotProviderHandler(deps = {}) {
         }
 
         if (actionId === 'pull') {
-          const res = await pullUpdateFn({
-            worktreePath: repo.worktreePath,
-            gitCommonDir: repo.gitCommonDir,
-            gitDir: repo.gitDir,
-            strategy: prefs.defaultUpdateStrategy,
-            autoStash: prefs.autoStashOnUpdate,
-          });
+          let res;
+          try {
+            res = await pullUpdateFn({
+              worktreePath: repo.worktreePath,
+              gitCommonDir: repo.gitCommonDir,
+              gitDir: repo.gitDir,
+              strategy: prefs.defaultUpdateStrategy,
+              autoStash: prefs.autoStashOnUpdate,
+            });
+          } catch (err) {
+            if (err?.code === ERROR_CODES.NON_FAST_FORWARD) {
+              return {
+                id,
+                ok: false,
+                error: isZh
+                  ? '分支已分叉无法快进，请打开 agy-git 选择 Merge 或 Rebase 更新'
+                  : 'Branch diverged and cannot fast-forward. Open agy-git to update with Merge or Rebase.',
+                refresh: true,
+              };
+            }
+            throw err;
+          }
           if (res?.outcome === 'conflict') {
             return {
               id,
@@ -765,10 +799,30 @@ export function createSlotProviderHandler(deps = {}) {
         }
 
         if (actionId === 'push') {
-          const res = await pushBranchFn({
-            worktreePath: repo.worktreePath,
-            gitCommonDir: repo.gitCommonDir,
-          });
+          let res;
+          try {
+            res = await pushBranchFn({
+              worktreePath: repo.worktreePath,
+              gitCommonDir: repo.gitCommonDir,
+            });
+          } catch (err) {
+            if (err?.code === ERROR_CODES.NON_FAST_FORWARD) {
+              await fetchRepositoryFn({
+                worktreePath: repo.worktreePath,
+                gitCommonDir: repo.gitCommonDir,
+                timeoutMs: 10_000,
+              }).catch(() => {});
+              return {
+                id,
+                ok: false,
+                error: isZh
+                  ? '远端已有新提交（分支分叉），已刷新远端状态，请先拉取或在 agy-git 中合并/变基后推送'
+                  : 'Remote branch has diverged. Status refreshed — pull first or merge/rebase in agy-git.',
+                refresh: true,
+              };
+            }
+            throw err;
+          }
           return {
             id,
             ok: true,

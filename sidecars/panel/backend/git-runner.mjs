@@ -574,7 +574,7 @@ function classifyGitFailure({ exitCode, stderrText, network }) {
   if (network && isNonFastForwardError(stderrText)) {
     return new AppError(
       ERROR_CODES.NON_FAST_FORWARD,
-      '远程分支已领先或与本地分叉，无法快进拉取或推送，请在终端手动合并或变基。',
+      '远程分支已领先或与本地分叉，无法快进拉取或直接推送，请先合并或变基同步。',
       { detail }
     );
   }

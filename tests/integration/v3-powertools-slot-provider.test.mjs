@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createSlotProviderHandler } from '../../sidecars/panel/powertools-slot-provider.mjs';
 import { startStandaloneServer } from '../../sidecars/panel/main.mjs';
 import { toFileUri, toPathKey } from '../../sidecars/panel/backend/discovery.mjs';
+import { AppError, ERROR_CODES } from '../../sidecars/panel/backend/git-runner.mjs';
 import { readFreshHostFocusRequest, resolveSharedHostFocusPath } from '../../sidecars/panel/backend/host-focus.mjs';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -605,5 +606,78 @@ test('single-repo overview header shows push after commit, pull when behind, pub
     ['batch-commit', 'pull-all', 'open-panel', 'refresh'],
   );
   assertNoForbiddenDots(cappedOv, 'capped headerActions');
+});
+
+test('powertools-slot-provider handles NON_FAST_FORWARD on push, push-all, pull, and pull-all with fetch refresh', async (t) => {
+  const fx = await createMultiRepoFixture();
+  t.after(() => fs.rm(fx.root, { recursive: true, force: true }));
+
+  const fetched = [];
+  const makeHandler = ({ ahead = 1, behind = 1 } = {}) => createSlotProviderHandler({
+    prefsPath: fx.prefsPath,
+    rustEngine: null,
+    discoverRepositories: async () => ([
+      { id: 'r1', name: 'r1', worktreePath: fx.repoA, gitCommonDir: path.join(fx.repoA, '.git'), gitDir: path.join(fx.repoA, '.git'), isBare: false },
+    ]),
+    queryReposOverview: async () => ({
+      repos: [{
+        id: 'r1',
+        name: 'r1',
+        worktreePath: fx.repoA,
+        isBare: false,
+        branch: 'main',
+        isDetached: false,
+        upstream: 'origin/main',
+        ahead,
+        behind,
+        dirtyCount: 0,
+        conflictedCount: 0,
+        stagedCount: 0,
+        unstagedCount: 0,
+        untrackedCount: 0,
+        hasConflict: false,
+        error: null,
+      }],
+    }),
+    pushBranch: async () => {
+      throw new AppError(ERROR_CODES.NON_FAST_FORWARD, 'rejected non-fast-forward');
+    },
+    updateBranch: async () => {
+      throw new AppError(ERROR_CODES.NON_FAST_FORWARD, 'not possible to fast-forward');
+    },
+    fetchRepository: async (params) => {
+      fetched.push(params.worktreePath);
+      return { remotes: ['origin'], updated: true };
+    },
+  });
+
+  const handler = makeHandler();
+  const workspacePaths = [fx.repoA];
+
+  // push -> triggers fetchRepository and returns actionable guidance
+  const pushRes = await handler({ id: 401, op: 'action', slot: 'overview', actionId: 'push', rowId: fx.repoA, workspacePaths, language: 'zh-CN' });
+  assert.equal(pushRes.ok, false);
+  assert.equal(pushRes.refresh, true);
+  assert.match(pushRes.error, /已刷新远端状态/);
+  assert.equal(fetched.length, 1);
+
+  // push-all -> triggers fetchRepository and reports diverged count
+  const pushAllRes = await handler({ id: 402, op: 'action', slot: 'overview', actionId: 'push-all', workspacePaths, language: 'zh-CN' });
+  assert.equal(pushAllRes.ok, false);
+  assert.equal(pushAllRes.refresh, true);
+  assert.match(pushAllRes.error, /分叉需拉取 1/);
+  assert.equal(fetched.length, 2);
+
+  // pull -> returns actionable guidance without manual terminal directive
+  const pullRes = await handler({ id: 403, op: 'action', slot: 'overview', actionId: 'pull', rowId: fx.repoA, workspacePaths, language: 'zh-CN' });
+  assert.equal(pullRes.ok, false);
+  assert.equal(pullRes.refresh, true);
+  assert.match(pullRes.error, /Merge 或 Rebase/);
+
+  // pull-all -> reports diverged count
+  const pullAllRes = await handler({ id: 404, op: 'action', slot: 'overview', actionId: 'pull-all', workspacePaths, language: 'en' });
+  assert.equal(pullAllRes.ok, false);
+  assert.equal(pullAllRes.refresh, true);
+  assert.match(pullAllRes.error, /Diverged 1/);
 });
 

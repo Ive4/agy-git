@@ -903,6 +903,15 @@ test('Task 5: 13 个新增 HTTP POST 路由、多 Worktree 授权、stale/中文
   });
   assert.equal(mockPrune.response.status, 200);
   assert.equal(mockPrune.json.data.pruned, true);
+
+  // ?fixture=mock 中 behind > 0 的仓库推送返回 409 NON_FAST_FORWARD
+  const docsRepo = mockSnap.json.data.repositories.find((r) => r.name === 'docs-portal');
+  assert.ok(docsRepo?.worktreePath);
+  const mockPushBehind = await postApi(server.url, '/api/remote/push?fixture=mock', {
+    worktreePath: docsRepo.worktreePath,
+  });
+  assert.equal(mockPushBehind.response.status, 409);
+  assert.equal(mockPushBehind.json.error.code, ERROR_CODES.NON_FAST_FORWARD);
 });
 
 test('Wave 2 review regressions: rebase --autostash 退出码 0 冲突阻断推送、实时 worktree 占用、落盘 op 优先于 isStashPop、clean update 不重弹旧 stash、locale 校验', async (t) => {
@@ -1446,5 +1455,222 @@ test('V2.2 HTTP: repos/overview、changes/ignore 与 unignore（含关联 Worktr
   const mockOvRestored = await postApi(server.url, '/api/repos/overview?fixture=mock', {});
   const mockDocsRestored = mockOvRestored.json.data.repos.find((r) => r.name === 'docs-portal');
   assert.equal(mockDocsRestored.dirtyCount, 2);
+});
+
+test('POST /api/changes/diff 支持已暂存/未暂存/双态/unborn/未跟踪/二进制/目录/删除/重命名/冲突/截断/越界与 mock fixture', async (t) => {
+  assert.ok(API_ROUTES.includes('/api/changes/diff'));
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'v2-diff-'));
+  const repoDir = path.join(root, 'repo');
+  const unbornDir = path.join(root, 'unborn');
+  const conflictRepo = path.join(root, 'conflict-repo');
+
+  // 初始化主仓库
+  await initConfiguredRepo(repoDir, 'main');
+  fs.writeFileSync(path.join(repoDir, 'a.txt'), 'line1\nline2\nline3\n', 'utf8');
+  fs.writeFileSync(path.join(repoDir, 'del.txt'), 'gone1\ngone2\n', 'utf8');
+  fs.writeFileSync(path.join(repoDir, 'old.txt'), 'hello rename\nsecond line\n', 'utf8');
+  fs.writeFileSync(path.join(repoDir, 'conflict.txt'), 'base\n', 'utf8');
+  await execGit(['add', '.'], repoDir);
+  await execGit(['commit', '-m', 'init'], repoDir);
+
+  // 初始化 unborn 仓库（0 提交）
+  await initConfiguredRepo(unbornDir, 'main');
+  fs.writeFileSync(path.join(unbornDir, 'first.txt'), 'alpha\nbeta\n', 'utf8');
+  await execGit(['add', 'first.txt'], unbornDir);
+
+  // 制造 MM 双态、删除、重命名、未跟踪文本/二进制/目录、超大文件
+  fs.writeFileSync(path.join(repoDir, 'a.txt'), 'line1\nline2-staged\nline3\n', 'utf8');
+  await execGit(['add', 'a.txt'], repoDir);
+  fs.writeFileSync(path.join(repoDir, 'a.txt'), 'line1\nline2-staged\nline3-unstaged\n', 'utf8');
+
+  fs.unlinkSync(path.join(repoDir, 'del.txt'));
+  await execGit(['mv', 'old.txt', 'new.txt'], repoDir);
+  fs.writeFileSync(path.join(repoDir, 'untracked.txt'), 'u1\nu2\nu3\n', 'utf8');
+  fs.writeFileSync(path.join(repoDir, 'bin.dat'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]));
+  fs.mkdirSync(path.join(repoDir, 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(repoDir, 'sub', 'inside.txt'), 'inside\n', 'utf8');
+
+  // 超大未跟踪文件（> 512 KB）
+  fs.writeFileSync(path.join(repoDir, 'big.txt'), 'x'.repeat(520 * 1024) + '\n', 'utf8');
+
+  // 初始化合并冲突仓库
+  await initConfiguredRepo(conflictRepo, 'main');
+  fs.writeFileSync(path.join(conflictRepo, 'c.txt'), 'line1\n', 'utf8');
+  await execGit(['add', '.'], conflictRepo);
+  await execGit(['commit', '-m', 'base'], conflictRepo);
+  await execGit(['checkout', '-b', 'feat'], conflictRepo);
+  fs.writeFileSync(path.join(conflictRepo, 'c.txt'), 'feat-line\n', 'utf8');
+  await execGit(['add', '.'], conflictRepo);
+  await execGit(['commit', '-m', 'feat'], conflictRepo);
+  await execGit(['checkout', 'main'], conflictRepo);
+  fs.writeFileSync(path.join(conflictRepo, 'c.txt'), 'main-line\n', 'utf8');
+  await execGit(['add', '.'], conflictRepo);
+  await execGit(['commit', '-m', 'main'], conflictRepo);
+  try {
+    await execGit(['merge', 'feat'], conflictRepo);
+  } catch {
+    // Expected merge conflict
+  }
+
+  const workspaceUris = [toFileUri(repoDir), toFileUri(unbornDir), toFileUri(conflictRepo)];
+  const server = await startStandaloneServer({
+    port: 0,
+    preferencesPath: path.join(root, 'prefs.json'),
+  });
+  t.after(async () => {
+    await server.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  // 1) 双态 MM 文件：staged 与 unstaged diff 不同
+  const mmStaged = await postApi(server.url, '/api/changes/diff', {
+    worktreePath: repoDir,
+    path: 'a.txt',
+    scope: 'staged',
+    workspaceUris,
+  });
+  assert.equal(mmStaged.response.status, 200);
+  assert.equal(mmStaged.json.data.kind, 'text');
+  assert.equal(mmStaged.json.data.additions, 1);
+  assert.equal(mmStaged.json.data.deletions, 1);
+  assert.ok(mmStaged.json.data.hunks[0].lines.some((l) => l.type === 'add' && l.content === 'line2-staged'));
+
+  const mmUnstaged = await postApi(server.url, '/api/changes/diff', {
+    worktreePath: repoDir,
+    path: 'a.txt',
+    scope: 'unstaged',
+    workspaceUris,
+  });
+  assert.equal(mmUnstaged.response.status, 200);
+  assert.equal(mmUnstaged.json.data.kind, 'text');
+  assert.ok(mmUnstaged.json.data.hunks[0].lines.some((l) => l.type === 'add' && l.content === 'line3-unstaged'));
+  assert.ok(!mmUnstaged.json.data.hunks[0].lines.some((l) => l.type === 'del' && l.content === 'line2'));
+
+  // 2) Unborn 仓库 staged diff（不传 HEAD）
+  const unbornRes = await postApi(server.url, '/api/changes/diff', {
+    worktreePath: unbornDir,
+    path: 'first.txt',
+    scope: 'staged',
+    workspaceUris,
+  });
+  assert.equal(unbornRes.response.status, 200);
+  assert.equal(unbornRes.json.data.kind, 'text');
+  assert.equal(unbornRes.json.data.additions, 2);
+
+  // 3) 未跟踪文本、二进制与目录
+  const untrackedRes = await postApi(server.url, '/api/changes/diff', {
+    worktreePath: repoDir,
+    path: 'untracked.txt',
+    scope: 'unstaged',
+    untracked: true,
+    workspaceUris,
+  });
+  assert.equal(untrackedRes.response.status, 200);
+  assert.equal(untrackedRes.json.data.isUntracked, true);
+  assert.equal(untrackedRes.json.data.additions, 3);
+
+  const binRes = await postApi(server.url, '/api/changes/diff', {
+    worktreePath: repoDir,
+    path: 'bin.dat',
+    scope: 'unstaged',
+    untracked: true,
+    workspaceUris,
+  });
+  assert.equal(binRes.response.status, 200);
+  assert.equal(binRes.json.data.kind, 'binary');
+  assert.equal(binRes.json.data.isBinary, true);
+  assert.equal(binRes.json.data.fileSizeBytes, 7);
+
+  const dirRes = await postApi(server.url, '/api/changes/diff', {
+    worktreePath: repoDir,
+    path: 'sub/',
+    scope: 'unstaged',
+    untracked: true,
+    workspaceUris,
+  });
+  assert.equal(dirRes.response.status, 200);
+  assert.equal(dirRes.json.data.kind, 'directory');
+
+  // 4) 删除与重命名
+  const delRes = await postApi(server.url, '/api/changes/diff', {
+    worktreePath: repoDir,
+    path: 'del.txt',
+    scope: 'unstaged',
+    workspaceUris,
+  });
+  assert.equal(delRes.response.status, 200);
+  assert.equal(delRes.json.data.deletions, 2);
+
+  const renRes = await postApi(server.url, '/api/changes/diff', {
+    worktreePath: repoDir,
+    path: 'new.txt',
+    origPath: 'old.txt',
+    scope: 'staged',
+    workspaceUris,
+  });
+  assert.equal(renRes.response.status, 200);
+  assert.equal(renRes.json.data.origPath, 'old.txt');
+
+  // 5) 超大文件截断
+  const bigRes = await postApi(server.url, '/api/changes/diff', {
+    worktreePath: repoDir,
+    path: 'big.txt',
+    scope: 'unstaged',
+    untracked: true,
+    workspaceUris,
+  });
+  assert.equal(bigRes.response.status, 200);
+  assert.equal(bigRes.json.data.truncated, true);
+  assert.equal(bigRes.json.data.truncatedReason, 'size');
+
+  // 6) 越界路径被拒绝
+  const travRes = await postApi(server.url, '/api/changes/diff', {
+    worktreePath: repoDir,
+    path: '../outside.txt',
+    scope: 'unstaged',
+    workspaceUris,
+  });
+  assert.equal(travRes.response.status, 403);
+  assert.equal(travRes.json.error.code, ERROR_CODES.OUT_OF_WORKTREE);
+
+  // 7) 合并冲突 diff
+  const conflictDiff = await postApi(server.url, '/api/changes/diff', {
+    worktreePath: conflictRepo,
+    path: 'c.txt',
+    scope: 'conflicted',
+    workspaceUris,
+  });
+  assert.equal(conflictDiff.response.status, 200);
+  assert.equal(conflictDiff.json.data.kind, 'text');
+  assert.ok(conflictDiff.json.data.hunks.length >= 1);
+
+  // 8) Mock fixture diff
+  const mockSnap = await postApi(server.url, '/api/snapshot?fixture=mock', {});
+  const mockWt = mockSnap.json.data.activeRepo.worktreePath;
+  const mockStaged = await postApi(server.url, '/api/changes/diff?fixture=mock', {
+    worktreePath: mockWt,
+    path: 'src/组件/中文面板.js',
+    scope: 'staged',
+  });
+  const mockUnstaged = await postApi(server.url, '/api/changes/diff?fixture=mock', {
+    worktreePath: mockWt,
+    path: 'src/组件/中文面板.js',
+    scope: 'unstaged',
+  });
+  assert.equal(mockStaged.response.status, 200);
+  assert.equal(mockUnstaged.response.status, 200);
+  assert.notEqual(
+    JSON.stringify(mockStaged.json.data.hunks),
+    JSON.stringify(mockUnstaged.json.data.hunks),
+    'Mock dual-state file must return distinct diffs for staged vs unstaged',
+  );
+  const mockDir = await postApi(server.url, '/api/changes/diff?fixture=mock', {
+    worktreePath: mockWt,
+    path: 'docs/public/',
+    scope: 'unstaged',
+    untracked: true,
+  });
+  assert.equal(mockDir.json.data.kind, 'directory');
 });
 

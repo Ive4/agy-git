@@ -24,6 +24,7 @@ import {
   buildRepoOverviewFromStatus,
   classifyWorktreeStatus,
   parseRemoteBranchName,
+  parseUnifiedDiff,
 } from '../../sidecars/panel/backend/git-queries.mjs';
 import {
   ALLOWED_IGNORE_TARGETS,
@@ -733,6 +734,92 @@ test('host-focus.mjs: resolves shared path, enforces atomic write/TTL/corrupt ch
   );
   // Unmatched workspace
   assert.equal(resolveHostFocusSelection({ repoId: 'id-c', worktreePath: repoC }, discovered), null);
+});
+
+test('parseUnifiedDiff 解析标准多 hunk、CRLF、二进制、combined 冲突 diff、行数截断与空输出', () => {
+  // 空输出
+  assert.deepEqual(parseUnifiedDiff(''), {
+    kind: 'empty',
+    isBinary: false,
+    hunks: [],
+    additions: 0,
+    deletions: 0,
+    truncated: false,
+    truncatedReason: null,
+  });
+
+  // 标准多 hunk + CRLF + "\ No newline at end of file"
+  const stdDiff = [
+    'diff --git a/src/a.js b/src/a.js',
+    'index 1111111..2222222 100644',
+    '--- a/src/a.js',
+    '+++ b/src/a.js',
+    '@@ -1,3 +1,4 @@ export function foo()',
+    ' const a = 1;\r',
+    '-const b = 2;\r',
+    '+const b = 3;\r',
+    '+const c = 4;\r',
+    ' return a + b;\r',
+    '@@ -10,2 +11,1 @@',
+    '-const old = true;',
+    ' const keep = true;',
+    '\\ No newline at end of file',
+    '',
+  ].join('\n');
+  const parsedStd = parseUnifiedDiff(stdDiff);
+  assert.equal(parsedStd.kind, 'text');
+  assert.equal(parsedStd.isBinary, false);
+  assert.equal(parsedStd.additions, 2);
+  assert.equal(parsedStd.deletions, 2);
+  assert.equal(parsedStd.truncated, false);
+  assert.equal(parsedStd.truncatedReason, null);
+  assert.equal(parsedStd.hunks.length, 2);
+  assert.equal(parsedStd.hunks[0].sectionHeading, 'export function foo()');
+  assert.deepEqual(
+    parsedStd.hunks[0].lines.map((l) => [l.type, l.oldLine, l.newLine, l.content]),
+    [
+      ['context', 1, 1, 'const a = 1;'],
+      ['del', 2, null, 'const b = 2;'],
+      ['add', null, 2, 'const b = 3;'],
+      ['add', null, 3, 'const c = 4;'],
+      ['context', 3, 4, 'return a + b;'],
+    ],
+  );
+  assert.equal(parsedStd.hunks[1].lines[2].type, 'meta');
+
+  // 二进制文件
+  const binDiff = 'diff --git a/logo.png b/logo.png\nindex 0000..1111 100644\nBinary files a/logo.png and b/logo.png differ\n';
+  assert.equal(parseUnifiedDiff(binDiff).kind, 'binary');
+  assert.equal(parseUnifiedDiff(binDiff).isBinary, true);
+  assert.equal(parseUnifiedDiff('GIT binary patch\nliteral 4\n').isBinary, true);
+
+  // Combined 冲突 diff (@@@)
+  const combinedDiff = [
+    'diff --cc conflict.txt',
+    'index 111,222..000',
+    '--- a/conflict.txt',
+    '+++ b/conflict.txt',
+    '@@@ -1,2 -1,2 +1,4 @@@',
+    '  header',
+    '++<<<<<<< HEAD',
+    '++ours',
+    '--both removed',
+    '++>>>>>>> feat',
+    '',
+  ].join('\n');
+  const parsedCombined = parseUnifiedDiff(combinedDiff);
+  assert.equal(parsedCombined.kind, 'text');
+  assert.equal(parsedCombined.additions, 3);
+  assert.equal(parsedCombined.deletions, 1);
+  assert.equal(parsedCombined.hunks[0].lines[1].content, '<<<<<<< HEAD');
+  assert.equal(parsedCombined.hunks[0].lines[1].newLine, 2);
+  assert.equal(parsedCombined.hunks[0].lines[3].type, 'del');
+
+  // maxLines 截断
+  const trunc = parseUnifiedDiff(stdDiff, { maxLines: 3 });
+  assert.equal(trunc.truncated, true);
+  assert.equal(trunc.truncatedReason, 'lines');
+  assert.equal(trunc.hunks.reduce((sum, h) => sum + h.lines.length, 0), 3);
 });
 
 

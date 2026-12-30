@@ -249,6 +249,26 @@ export const ICON_SVG_SPECS = Object.freeze({
   filter: defineSpec(
     ['path', { d: 'M3 5h18l-7 8v5l-4 2v-7L3 5z' }],
   ),
+  arrowLeft: defineSpec(
+    ['path', { d: 'm12 19-7-7 7-7' }],
+    ['path', { d: 'M19 12H5' }],
+  ),
+  chevronLeft: defineSpec(
+    ['path', { d: 'm15 18-6-6 6-6' }],
+  ),
+  fileDiff: defineSpec(
+    ['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }],
+    ['path', { d: 'M14 2v6h6' }],
+    ['path', { d: 'M9 13h6' }],
+    ['path', { d: 'M12 10v6' }],
+    ['path', { d: 'M9 19h6' }],
+  ),
+  wrapText: defineSpec(
+    ['line', { x1: '3', y1: '6', x2: '21', y2: '6' }],
+    ['path', { d: 'M3 12h15a3 3 0 1 1 0 6h-4' }],
+    ['path', { d: 'm16 16-2 2 2 2' }],
+    ['line', { x1: '3', y1: '18', x2: '10', y2: '18' }],
+  ),
 });
 
 /**

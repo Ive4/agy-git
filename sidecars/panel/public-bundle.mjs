@@ -26,9 +26,11 @@ export const PANEL_APP_MODULES = Object.freeze([
   'modules/conflict-banner.js',
   'modules/worktrees-view.js',
   'modules/changes-view.js',
+  'modules/diff-viewer.js',
   'modules/graph-view.js',
   'modules/progress-bar.js',
   'modules/toast.js',
+  'modules/diverged-recovery.js',
   'app.js',
 ]);
 

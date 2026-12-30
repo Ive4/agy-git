@@ -1051,11 +1051,21 @@ test('M5 端到端浏览器回归（场景 A：真实多仓/Merge/Bare 推拉/�
     description: 'changes tab visible',
   });
 
-  // 验证 Standalone 点击更改文件显示提示 Toast
+  // 验证 Standalone 点击更改文件打开差异视图，点击「打开文件」显示提示 Toast，随后关闭差异视图
   await page.clickSelector('[data-testid="change-file-unstaged"][data-file-path="README.md"]');
+  await page.waitFor(
+    'Boolean(document.querySelector("[data-testid=diff-drawer]:not(.hidden) [data-testid=diff-table]"))',
+    { description: 'diff drawer renders diff table' },
+  );
+  await page.clickSelector('[data-testid="diff-open-file-btn"]');
   await page.waitFor(
     'document.querySelector("[data-testid=toast-info]")?.textContent?.includes("Antigravity 桌面端辅助栏")',
     { description: 'standalone file preview toast' },
+  );
+  await page.clickSelector('[data-testid="diff-close-btn"]');
+  await page.waitFor(
+    'Boolean(document.querySelector("[data-testid=diff-drawer].hidden"))',
+    { description: 'diff drawer closed' },
   );
 
   // 未跟踪目录显示内联线性文件夹 SVG 图标，标签为文件夹名、描述为上级目录

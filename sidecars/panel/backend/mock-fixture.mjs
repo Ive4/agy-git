@@ -1212,6 +1212,10 @@ export function createMockFixtureStore(options = {}) {
       throw new AppError(ERROR_CODES.INVALID_REQUEST, 'Valid remote is required to publish branch.');
     }
 
+    if (wt.upstream && wt.behind > 0) {
+      throw new AppError(ERROR_CODES.NON_FAST_FORWARD, 'Cannot push diverged mock branch.');
+    }
+
     if (!wt.upstream) {
       wt.upstream = `${remoteName}/${wt.branch}`;
     }
@@ -2116,6 +2120,225 @@ export function createMockFixtureStore(options = {}) {
     };
   };
 
+  const MOCK_BINARY_EXT_PATTERN = /\.(?:png|jpe?g|gif|webp|ico|wasm|pdf|zip)$/i;
+  const MOCK_DIFF_SCOPES = new Set(['staged', 'unstaged', 'conflicted']);
+
+  const getWorkingTreeFileDiff = (params = {}) => {
+    const { wt } = findRepoAndWorktree(params.worktreePath);
+    const scope = params.scope;
+    if (!MOCK_DIFF_SCOPES.has(scope)) {
+      throw new AppError(ERROR_CODES.INVALID_REQUEST, 'scope must be "staged", "unstaged", or "conflicted".');
+    }
+    const rawPath = typeof params.path === 'string' ? params.path : '';
+    if (!rawPath) {
+      throw new AppError(ERROR_CODES.INVALID_REQUEST, 'path must be a non-empty string.');
+    }
+    const isDir = rawPath.endsWith('/');
+    const validationTarget = isDir ? rawPath.replace(/\/+$/, '') : rawPath;
+    const cleanPath = validateMockRelativePath(validationTarget);
+    const displayPath = isDir ? `${cleanPath}/` : cleanPath;
+    const cleanOrigPath = params.origPath ? validateMockRelativePath(params.origPath) : null;
+
+    if (isDir) {
+      return {
+        path: displayPath,
+        origPath: cleanOrigPath,
+        scope,
+        kind: 'directory',
+        isUntracked: Boolean(params.untracked),
+        isBinary: false,
+        truncated: false,
+        truncatedReason: null,
+        additions: 0,
+        deletions: 0,
+        fileSizeBytes: null,
+        hunks: [],
+      };
+    }
+
+    if (MOCK_BINARY_EXT_PATTERN.test(cleanPath)) {
+      return {
+        path: cleanPath,
+        origPath: cleanOrigPath,
+        scope,
+        kind: 'binary',
+        isUntracked: Boolean(params.untracked),
+        isBinary: true,
+        truncated: false,
+        truncatedReason: null,
+        additions: 0,
+        deletions: 0,
+        fileSizeBytes: 14320,
+        hunks: [],
+      };
+    }
+
+    const groupList = wt.changes?.[scope] ?? [];
+    const entry = groupList.find((item) => item.path === cleanPath) ?? null;
+    const isUntracked = scope === 'unstaged' && (Boolean(params.untracked) || Boolean(entry?.untracked));
+
+    if (isUntracked) {
+      const lines = [
+        { type: 'add', oldLine: null, newLine: 1, content: `// Newly added file: ${cleanPath}` },
+        { type: 'add', oldLine: null, newLine: 2, content: 'export const mockAdded = true;' },
+        { type: 'add', oldLine: null, newLine: 3, content: 'export function getSummary() { return "mock"; }' },
+      ];
+      return {
+        path: cleanPath,
+        origPath: cleanOrigPath,
+        scope,
+        kind: 'text',
+        isUntracked: true,
+        isBinary: false,
+        truncated: false,
+        truncatedReason: null,
+        additions: lines.length,
+        deletions: 0,
+        fileSizeBytes: 128,
+        hunks: [
+          {
+            header: `@@ -0,0 +1,${lines.length} @@`,
+            oldStart: 0,
+            oldLines: 0,
+            newStart: 1,
+            newLines: lines.length,
+            sectionHeading: '',
+            lines,
+          },
+        ],
+      };
+    }
+
+    if (entry?.status === 'D') {
+      const lines = [
+        { type: 'del', oldLine: 1, newLine: null, content: `// Removed file: ${cleanPath}` },
+        { type: 'del', oldLine: 2, newLine: null, content: 'export const legacyFlag = false;' },
+        { type: 'del', oldLine: 3, newLine: null, content: 'export default legacyFlag;' },
+      ];
+      return {
+        path: cleanPath,
+        origPath: cleanOrigPath,
+        scope,
+        kind: 'text',
+        isUntracked: false,
+        isBinary: false,
+        truncated: false,
+        truncatedReason: null,
+        additions: 0,
+        deletions: lines.length,
+        fileSizeBytes: null,
+        hunks: [
+          {
+            header: `@@ -1,${lines.length} +0,0 @@`,
+            oldStart: 1,
+            oldLines: lines.length,
+            newStart: 0,
+            newLines: 0,
+            sectionHeading: '',
+            lines,
+          },
+        ],
+      };
+    }
+
+    if (scope === 'staged' && cleanPath === 'src/组件/中文面板.js') {
+      return {
+        path: cleanPath,
+        origPath: cleanOrigPath,
+        scope,
+        kind: 'text',
+        isUntracked: false,
+        isBinary: false,
+        truncated: false,
+        truncatedReason: null,
+        additions: 2,
+        deletions: 1,
+        fileSizeBytes: null,
+        hunks: [
+          {
+            header: '@@ -12,5 +12,6 @@ export function renderPanel()',
+            oldStart: 12,
+            oldLines: 5,
+            newStart: 12,
+            newLines: 6,
+            sectionHeading: 'export function renderPanel()',
+            lines: [
+              { type: 'context', oldLine: 12, newLine: 12, content: 'const title = "源代码管理";' },
+              { type: 'del', oldLine: 13, newLine: null, content: 'const mode = "staged-v1";' },
+              { type: 'add', oldLine: null, newLine: 13, content: 'const mode = "staged-v2";' },
+              { type: 'add', oldLine: null, newLine: 14, content: 'const showDiffButton = true;' },
+              { type: 'context', oldLine: 14, newLine: 15, content: 'return { title, mode };' },
+            ],
+          },
+        ],
+      };
+    }
+
+    if (scope === 'unstaged' && cleanPath === 'src/组件/中文面板.js') {
+      return {
+        path: cleanPath,
+        origPath: cleanOrigPath,
+        scope,
+        kind: 'text',
+        isUntracked: false,
+        isBinary: false,
+        truncated: false,
+        truncatedReason: null,
+        additions: 2,
+        deletions: 1,
+        fileSizeBytes: null,
+        hunks: [
+          {
+            header: '@@ -18,4 +18,5 @@ export function renderPanel()',
+            oldStart: 18,
+            oldLines: 4,
+            newStart: 18,
+            newLines: 5,
+            sectionHeading: 'export function renderPanel()',
+            lines: [
+              { type: 'context', oldLine: 18, newLine: 18, content: 'const showDiffButton = true;' },
+              { type: 'del', oldLine: 19, newLine: null, content: 'const hint = "点击打开文件";' },
+              { type: 'add', oldLine: null, newLine: 19, content: 'const hint = "点击查看差异";' },
+              { type: 'add', oldLine: null, newLine: 20, content: 'const shortcut = "Esc";' },
+              { type: 'context', oldLine: 20, newLine: 21, content: 'return { hint };' },
+            ],
+          },
+        ],
+      };
+    }
+
+    return {
+      path: cleanPath,
+      origPath: cleanOrigPath,
+      scope,
+      kind: 'text',
+      isUntracked: false,
+      isBinary: false,
+      truncated: false,
+      truncatedReason: null,
+      additions: 2,
+      deletions: 1,
+      fileSizeBytes: null,
+      hunks: [
+        {
+          header: `@@ -1,4 +1,5 @@ ${cleanPath}`,
+          oldStart: 1,
+          oldLines: 4,
+          newStart: 1,
+          newLines: 5,
+          sectionHeading: cleanPath,
+          lines: [
+            { type: 'context', oldLine: 1, newLine: 1, content: `# ${cleanPath}` },
+            { type: 'del', oldLine: 2, newLine: null, content: 'const status = "pending";' },
+            { type: 'add', oldLine: null, newLine: 2, content: 'const status = "ready";' },
+            { type: 'add', oldLine: null, newLine: 3, content: 'const diffViewerEnabled = true;' },
+            { type: 'context', oldLine: 3, newLine: 4, content: 'export { status };' },
+          ],
+        },
+      ],
+    };
+  };
+
   return {
     reset,
     getSnapshot,
@@ -2146,6 +2369,7 @@ export function createMockFixtureStore(options = {}) {
     getReposOverview,
     ignorePattern,
     unignorePattern,
+    getWorkingTreeFileDiff,
     batchCheckout,
     batchCommitRepos,
     batchCommitWorktrees,

@@ -349,7 +349,9 @@ export const describeHeaderState = ({
       visible: true,
       count: ahead,
       label: t('header.aheadChip', { count: ahead }),
-      title: t('header.aheadChipTitle', { count: ahead }),
+      title: behind > 0
+        ? t('header.aheadChipDivergedTitle', { ahead, behind })
+        : t('header.aheadChipTitle', { count: ahead }),
       disabled: busy || !canRemoteWrite,
     }
     : null;

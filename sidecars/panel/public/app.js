@@ -23,9 +23,18 @@ import {
   createBranchPickerPopover,
 } from './modules/branch-picker.js';
 import { createChangesView } from './modules/changes-view.js';
+import { createDiffViewer } from './modules/diff-viewer.js';
 import { createGraphView } from './modules/graph-view.js';
 import { createProgressBar } from './modules/progress-bar.js';
 import { createToastController } from './modules/toast.js';
+import {
+  shouldPromptDivergedBeforePush,
+  shouldPromptDivergedBeforeUpdate,
+  shouldPromptDivergedBeforeSync,
+  describeDivergedRecovery,
+  formatSyncOutcomeToast,
+  describeBatchDivergedItems,
+} from './modules/diverged-recovery.js';
 
 const INITIAL_GRAPH_LIMIT = 150;
 const GRAPH_PAGE_STEP = 200;
@@ -524,6 +533,7 @@ const bootstrapPanel = () => {
 
   const moreMenuEl = document.getElementById('graph-more-menu');
   const popoverEl = document.getElementById('commit-popover');
+  const diffDrawerEl = document.getElementById('diff-drawer');
   const modalOverlayEl = document.getElementById('modal-overlay');
   const modalDialogEl = document.getElementById('modal-dialog');
   const toastContainerEl = document.getElementById('toast-container');
@@ -1139,24 +1149,493 @@ const bootstrapPanel = () => {
   };
 
   const notifyUpdateOutcome = (result, anchor) => {
+    const info = formatSyncOutcomeToast(result, getT());
+    if (!info) return;
+    showToast(info.message, info.variant, { detail: info.detail, anchor });
+  };
+
+  const countTrackedDirtyChanges = (repo) => {
+    const activeRepo = state.snapshot?.activeRepo;
+    const changes = state.snapshot?.changes;
+    if (!repo?.worktreePath || !activeRepo?.worktreePath || !changes) return 0;
+    if (normalizeComparePath(repo.worktreePath) !== normalizeComparePath(activeRepo.worktreePath)) return 0;
+    const trackedPaths = new Set();
+    for (const item of changes.staged ?? []) {
+      if (item?.path) trackedPaths.add(item.path);
+    }
+    for (const item of changes.unstaged ?? []) {
+      if (item?.path && !item.untracked) trackedPaths.add(item.path);
+    }
+    return trackedPaths.size;
+  };
+
+  const attachModalKeyHandlers = (prevFocused, onCloseExtra = null) => {
+    const handleOverlayClick = (event) => {
+      if (event.target === modalOverlayEl) {
+        closeModal();
+      }
+    };
+    const handleKeydown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeModal();
+        return;
+      }
+      if (event.key === 'Tab') {
+        const focusables = [...modalDialogEl.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])')];
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    modalOverlayEl.addEventListener('click', handleOverlayClick);
+    document.addEventListener('keydown', handleKeydown);
+
+    activeModalCleanup = () => {
+      onCloseExtra?.();
+      modalOverlayEl.removeEventListener('click', handleOverlayClick);
+      document.removeEventListener('keydown', handleKeydown);
+      if (prevFocused && prevFocused.isConnected) {
+        prevFocused.focus({ preventScroll: true });
+      }
+    };
+  };
+
+  const buildChoiceCard = ({ iconName, label, description, badge = '', primary = false, testid, onClick }) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = primary ? 'gw-diverged-choice is-primary' : 'gw-diverged-choice';
+    btn.dataset.testid = testid;
+
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'gw-diverged-choice-icon';
+    iconWrap.setAttribute('aria-hidden', 'true');
+    iconWrap.append(createIcon(document, iconName));
+
+    const bodyWrap = document.createElement('div');
+    bodyWrap.className = 'gw-diverged-choice-body';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'gw-diverged-choice-title-row';
+
+    const titleEl = document.createElement('span');
+    titleEl.className = 'gw-diverged-choice-title';
+    titleEl.textContent = label;
+    titleRow.append(titleEl);
+
+    if (badge) {
+      const badgeEl = document.createElement('span');
+      badgeEl.className = 'gw-diverged-choice-badge';
+      badgeEl.textContent = badge;
+      titleRow.append(badgeEl);
+    }
+
+    const descEl = document.createElement('span');
+    descEl.className = 'gw-diverged-choice-desc';
+    descEl.textContent = description;
+
+    bodyWrap.append(titleRow, descEl);
+
+    const arrowWrap = document.createElement('span');
+    arrowWrap.className = 'gw-diverged-choice-arrow';
+    arrowWrap.setAttribute('aria-hidden', 'true');
+    arrowWrap.append(createIcon(document, 'chevronRight'));
+
+    btn.append(iconWrap, bodyWrap, arrowWrap);
+    btn.addEventListener('click', onClick);
+    return { btn, titleEl, descEl };
+  };
+
+  const openDivergedRecoveryModal = ({
+    mode = 'push',
+    repo,
+    anchor = headerBarEl,
+    defaultStrategy = state.defaultUpdateStrategy,
+    autoStash = state.autoStashOnUpdate,
+    triggeredByError = false,
+  }) => {
+    if (!repo?.worktreePath) return;
     const t = getT();
-    if (result?.outcome === 'conflict') {
-      const msg = result.operation === 'stash-pop'
-        ? t('update.stashPopConflictToast')
-        : t('update.conflictToast');
-      const detail = result.autoStashed && result.operation !== 'stash-pop'
-        ? t('conflict.autoStashAfterConflict')
-        : '';
-      showToast(msg, 'warning', { detail, anchor });
-      return;
+    const trackedDirtyCount = countTrackedDirtyChanges(repo);
+    let currentAutoPush = mode === 'push' || mode === 'sync';
+    let currentAutoStash = Boolean(autoStash);
+    let closed = false;
+
+    const getDesc = () => describeDivergedRecovery({
+      mode,
+      repo,
+      defaultStrategy,
+      autoStash: currentAutoStash,
+      autoPush: currentAutoPush,
+      trackedDirtyCount,
+      t,
+    });
+    const desc = getDesc();
+
+    closeModal();
+    const prevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    modalDialogEl.className = 'gw-modal';
+
+    const headerEl = document.createElement('div');
+    headerEl.className = 'gw-modal-header';
+    const iconEl = document.createElement('span');
+    iconEl.className = 'gw-modal-icon';
+    iconEl.setAttribute('aria-hidden', 'true');
+    iconEl.append(createIcon(document, 'gitBranch'));
+    const titleEl = document.createElement('h3');
+    titleEl.id = 'modal-title';
+    titleEl.className = 'gw-modal-title';
+    titleEl.textContent = desc.title;
+    headerEl.append(iconEl, titleEl);
+
+    const summaryEl = document.createElement('div');
+    summaryEl.className = 'gw-diverged-summary';
+    const refEl = document.createElement('span');
+    refEl.className = 'gw-diverged-ref';
+    refEl.textContent = `${desc.branchLabel} ⇄ ${desc.upstreamLabel}`;
+    refEl.title = `${desc.branchLabel} ⇄ ${desc.upstreamLabel}`;
+
+    const pillsEl = document.createElement('span');
+    pillsEl.className = 'gw-diverged-pills';
+    if (desc.ahead > 0) {
+      const aheadPill = document.createElement('span');
+      aheadPill.className = 'gw-diverged-pill is-ahead';
+      aheadPill.dataset.testid = 'modal-diverged-ahead-pill';
+      aheadPill.textContent = `↑${desc.ahead}`;
+      pillsEl.append(aheadPill);
     }
-    if (result?.outcome === 'up-to-date') {
-      showToast(t('update.upToDateToast'), 'info', { anchor });
-      return;
+    const behindPillEl = document.createElement('span');
+    behindPillEl.className = 'gw-diverged-pill is-behind';
+    behindPillEl.dataset.testid = 'modal-diverged-behind-pill';
+    behindPillEl.textContent = desc.behindUnknown
+      ? t('modal.diverged.remoteAheadPill')
+      : `↓${desc.behind}`;
+    pillsEl.append(behindPillEl);
+    summaryEl.append(refEl, pillsEl);
+
+    const bodyEl = document.createElement('p');
+    bodyEl.className = 'gw-modal-body';
+    bodyEl.textContent = desc.body;
+
+    const choicesEl = document.createElement('div');
+    choicesEl.className = 'gw-diverged-choices';
+    const choiceRefs = [];
+    let primaryBtnEl = null;
+
+    for (const choice of desc.choices) {
+      const card = buildChoiceCard({
+        iconName: choice.strategy === 'rebase' ? 'sync' : 'merge',
+        label: choice.label,
+        description: choice.description,
+        badge: choice.badge,
+        primary: choice.primary,
+        testid: choice.testid,
+        onClick: () => {
+          const shouldPush = currentAutoPush;
+          const useAutoStash = currentAutoStash;
+          closeModal();
+          if (shouldPush) {
+            runSync(repo, anchor, {
+              strategy: choice.strategy,
+              autoStash: useAutoStash,
+              skipDivergedPrecheck: true,
+            });
+          } else {
+            runUpdate({
+              strategy: choice.strategy,
+              autoStash: useAutoStash,
+            }, anchor, {
+              skipDivergedPrecheck: true,
+            });
+          }
+        },
+      });
+      if (choice.primary) primaryBtnEl = card.btn;
+      choiceRefs.push({ strategy: choice.strategy, ...card });
+      choicesEl.append(card.btn);
     }
-    if (result?.outcome === 'updated') {
-      showToast(t('update.updatedToast'), 'success', { anchor });
+
+    const choiceButtons = choiceRefs.map((item) => item.btn);
+    choicesEl.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      const idx = choiceButtons.indexOf(document.activeElement);
+      if (idx === -1) return;
+      event.preventDefault();
+      const nextIdx = event.key === 'ArrowDown'
+        ? (idx + 1) % choiceButtons.length
+        : (idx - 1 + choiceButtons.length) % choiceButtons.length;
+      choiceButtons[nextIdx]?.focus();
+    });
+
+    const optionsEl = document.createElement('div');
+    optionsEl.className = 'gw-diverged-options';
+
+    const autoPushLabel = document.createElement('label');
+    autoPushLabel.className = 'gw-modal-checkbox';
+    const autoPushCheckbox = document.createElement('input');
+    autoPushCheckbox.type = 'checkbox';
+    autoPushCheckbox.dataset.testid = 'modal-diverged-autopush-checkbox';
+    autoPushCheckbox.checked = currentAutoPush;
+    const autoPushText = document.createElement('span');
+    autoPushText.textContent = desc.autoPushLabel;
+    autoPushLabel.append(autoPushCheckbox, autoPushText);
+    autoPushCheckbox.addEventListener('change', () => {
+      currentAutoPush = autoPushCheckbox.checked;
+      const nextDesc = getDesc();
+      for (const nextChoice of nextDesc.choices) {
+        const ref = choiceRefs.find((item) => item.strategy === nextChoice.strategy);
+        if (!ref) continue;
+        ref.titleEl.textContent = nextChoice.label;
+        ref.descEl.textContent = nextChoice.description;
+      }
+    });
+    optionsEl.append(autoPushLabel);
+
+    if (desc.showAutoStashToggle) {
+      const autoStashLabel = document.createElement('label');
+      autoStashLabel.className = 'gw-modal-checkbox';
+      const autoStashCheckbox = document.createElement('input');
+      autoStashCheckbox.type = 'checkbox';
+      autoStashCheckbox.dataset.testid = 'modal-diverged-autostash-checkbox';
+      autoStashCheckbox.checked = currentAutoStash;
+      const autoStashText = document.createElement('span');
+      autoStashText.textContent = desc.autoStashLabel;
+      autoStashLabel.append(autoStashCheckbox, autoStashText);
+      autoStashCheckbox.addEventListener('change', () => {
+        currentAutoStash = autoStashCheckbox.checked;
+      });
+      optionsEl.append(autoStashLabel);
     }
+
+    const hintEl = document.createElement('div');
+    hintEl.className = 'gw-diverged-hint';
+    hintEl.append(createIcon(document, 'sparkles'));
+    const hintTextEl = document.createElement('span');
+    hintTextEl.textContent = desc.conflictHint;
+    hintEl.append(hintTextEl);
+
+    const actionsEl = document.createElement('div');
+    actionsEl.className = 'gw-modal-actions';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'gw-btn-secondary';
+    cancelBtn.dataset.testid = 'modal-cancel-btn';
+    cancelBtn.textContent = desc.cancelLabel;
+    cancelBtn.addEventListener('click', closeModal);
+    actionsEl.append(cancelBtn);
+
+    modalDialogEl.replaceChildren(headerEl, summaryEl, bodyEl, choicesEl, optionsEl, hintEl, actionsEl);
+    modalOverlayEl.classList.remove('hidden');
+
+    attachModalKeyHandlers(prevFocused, () => {
+      closed = true;
+    });
+    primaryBtnEl?.focus();
+
+    const syncBehindPillFromSnapshot = () => {
+      if (closed) return;
+      const targetKey = normalizeComparePath(repo.worktreePath);
+      const active = state.snapshot?.activeRepo;
+      const match = active && normalizeComparePath(active.worktreePath) === targetKey
+        ? active
+        : (state.snapshot?.repositories ?? []).find((item) => normalizeComparePath(item?.worktreePath) === targetKey);
+      const nextBehind = Math.max(0, Number(match?.behind ?? 0) || 0);
+      if (nextBehind > 0) {
+        behindPillEl.textContent = `↓${nextBehind}`;
+      }
+    };
+
+    if (triggeredByError && mode === 'push' && Number(repo?.behind ?? 0) === 0) {
+      queueMicrotask(() => {
+        void (async () => {
+          try {
+            await apiClient.fetchRemotes({
+              worktreePath: repo.worktreePath,
+              repoId: repo.id ?? null,
+              background: true,
+            });
+          } catch {
+            return;
+          }
+          if (!state.pendingOp) {
+            await loadSnapshot({ forceRefresh: false });
+            syncBehindPillFromSnapshot();
+          }
+        })();
+      });
+    } else if (triggeredByError && (mode === 'update' || mode === 'sync')) {
+      queueMicrotask(() => {
+        if (state.pendingOp) return;
+        void loadSnapshot({ forceRefresh: false }).then(() => {
+          syncBehindPillFromSnapshot();
+        });
+      });
+    }
+  };
+
+  const openBatchDivergedRecoveryModal = ({ mode = 'update', items = [], anchor = reposSectionEl }) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const t = getT();
+    const isPushMode = mode === 'push';
+    const preferredStrategy = state.defaultUpdateStrategy === 'rebase' ? 'rebase' : 'merge';
+
+    closeModal();
+    const prevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    modalDialogEl.className = 'gw-modal';
+
+    const headerEl = document.createElement('div');
+    headerEl.className = 'gw-modal-header';
+    const iconEl = document.createElement('span');
+    iconEl.className = 'gw-modal-icon';
+    iconEl.setAttribute('aria-hidden', 'true');
+    iconEl.append(createIcon(document, 'gitBranch'));
+    const titleEl = document.createElement('h3');
+    titleEl.id = 'modal-title';
+    titleEl.className = 'gw-modal-title';
+    titleEl.textContent = t(
+      isPushMode ? 'modal.batchDiverged.pushTitle' : 'modal.batchDiverged.updateTitle',
+      { count: items.length },
+    );
+    headerEl.append(iconEl, titleEl);
+
+    const bodyEl = document.createElement('p');
+    bodyEl.className = 'gw-modal-body';
+    bodyEl.textContent = t(isPushMode ? 'modal.batchDiverged.pushBody' : 'modal.batchDiverged.updateBody');
+
+    const listEl = document.createElement('ul');
+    listEl.className = 'gw-modal-list';
+    listEl.dataset.testid = 'modal-target-list';
+    for (const item of items) {
+      const liEl = document.createElement('li');
+      liEl.className = 'gw-modal-list-item';
+      const mainEl = document.createElement('div');
+      mainEl.className = 'gw-modal-list-main';
+      const primaryEl = document.createElement('span');
+      primaryEl.className = 'gw-modal-list-primary';
+      primaryEl.textContent = item.name;
+      mainEl.append(primaryEl);
+      if (item.branch) {
+        const secondaryEl = document.createElement('span');
+        secondaryEl.className = 'gw-modal-list-secondary';
+        secondaryEl.textContent = item.branch;
+        mainEl.append(secondaryEl);
+      }
+      liEl.append(mainEl);
+      listEl.append(liEl);
+    }
+
+    const executeStrategy = (strategy) => {
+      closeModal();
+      if (!isPushMode) {
+        void runMutation(
+          'batch-update',
+          () => apiClient.batchUpdateRepos({
+            strategy,
+            autoStash: state.autoStashOnUpdate,
+            worktreePaths: items.map((item) => item.worktreePath),
+          }),
+          anchor,
+          {
+            onSuccess: (res) => {
+              showBatchUpdateSummaryToast(res);
+            },
+          },
+        );
+        return;
+      }
+
+      void runMutation(
+        'sync',
+        async () => {
+          const stats = { pushed: 0, updated: 0, conflict: 0, failed: 0 };
+          for (const item of items) {
+            try {
+              const res = await apiClient.syncBranch({
+                worktreePath: item.worktreePath,
+                strategy,
+                autoStash: state.autoStashOnUpdate,
+              });
+              if (res?.outcome === 'conflict') {
+                stats.conflict += 1;
+              } else {
+                if (res?.pushed) stats.pushed += 1;
+                if (res?.outcome === 'updated') stats.updated += 1;
+              }
+            } catch {
+              stats.failed += 1;
+            }
+          }
+          return stats;
+        },
+        anchor,
+        {
+          onSuccess: (stats) => {
+            let msg = t('batchCommit.batchSyncToast', {
+              pushed: stats?.pushed ?? 0,
+              updated: stats?.updated ?? 0,
+            });
+            if ((stats?.conflict ?? 0) > 0) {
+              msg += t('repos.batchUpdateConflictSuffix', { conflict: stats.conflict });
+            }
+            if ((stats?.failed ?? 0) > 0) {
+              msg += t('repos.batchUpdateFailedSuffix', { failed: stats.failed });
+            }
+            const tone = ((stats?.conflict ?? 0) > 0 || (stats?.failed ?? 0) > 0) ? 'warning' : 'success';
+            showToast(msg, tone, { anchor });
+            if ((state.snapshot?.repositories?.length ?? 0) > 1) {
+              scheduleReposOverviewRefresh(80);
+            }
+          },
+        },
+      );
+    };
+
+    const choicesEl = document.createElement('div');
+    choicesEl.className = 'gw-diverged-choices';
+    const mergeCard = buildChoiceCard({
+      iconName: 'merge',
+      label: isPushMode ? t('modal.diverged.mergeAndPush') : t('modal.diverged.mergeOnly'),
+      description: isPushMode ? t('modal.diverged.mergeAndPushDesc') : t('modal.diverged.mergeOnlyDesc'),
+      badge: state.defaultUpdateStrategy === 'merge'
+        ? t('modal.diverged.badgeDefault')
+        : (state.defaultUpdateStrategy === 'ff-only' ? t('modal.diverged.badgeRecommended') : ''),
+      primary: preferredStrategy === 'merge',
+      testid: 'modal-batch-diverged-merge-btn',
+      onClick: () => executeStrategy('merge'),
+    });
+    const rebaseCard = buildChoiceCard({
+      iconName: 'sync',
+      label: isPushMode ? t('modal.diverged.rebaseAndPush') : t('modal.diverged.rebaseOnly'),
+      description: isPushMode ? t('modal.diverged.rebaseAndPushDesc') : t('modal.diverged.rebaseOnlyDesc'),
+      badge: state.defaultUpdateStrategy === 'rebase' ? t('modal.diverged.badgeDefault') : '',
+      primary: preferredStrategy === 'rebase',
+      testid: 'modal-batch-diverged-rebase-btn',
+      onClick: () => executeStrategy('rebase'),
+    });
+    choicesEl.append(mergeCard.btn, rebaseCard.btn);
+
+    const actionsEl = document.createElement('div');
+    actionsEl.className = 'gw-modal-actions';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'gw-btn-secondary';
+    cancelBtn.dataset.testid = 'modal-cancel-btn';
+    cancelBtn.textContent = t('modal.cancel');
+    cancelBtn.addEventListener('click', closeModal);
+    actionsEl.append(cancelBtn);
+
+    modalDialogEl.replaceChildren(headerEl, bodyEl, listEl, choicesEl, actionsEl);
+    modalOverlayEl.classList.remove('hidden');
+    attachModalKeyHandlers(prevFocused);
+    (preferredStrategy === 'rebase' ? rebaseCard.btn : mergeCard.btn).focus();
   };
 
   const notifyMergeOutcome = (sourceRef, result, anchor) => {
@@ -1185,6 +1664,18 @@ const bootstrapPanel = () => {
     }
 
     const isPublish = !repo.upstream;
+    if (!isPublish && shouldPromptDivergedBeforePush(repo)) {
+      openDivergedRecoveryModal({
+        mode: 'push',
+        repo,
+        anchor,
+        defaultStrategy: state.defaultUpdateStrategy,
+        autoStash: state.autoStashOnUpdate,
+        triggeredByError: false,
+      });
+      return;
+    }
+
     if (isPublish && !explicitRemote && remotes.length >= 2) {
       openModal({
         title: t('modal.chooseRemote.title'),
@@ -1207,14 +1698,40 @@ const bootstrapPanel = () => {
         ? { worktreePath: repo.worktreePath, remote: targetRemote }
         : { worktreePath: repo.worktreePath };
       return apiClient.pushBranch(payload);
-    }, anchor);
+    }, anchor, {
+      onError: (err) => {
+        if (!isPublish && err instanceof ApiClientError && err.code === 'NON_FAST_FORWARD') {
+          openDivergedRecoveryModal({
+            mode: 'push',
+            repo,
+            anchor,
+            defaultStrategy: state.defaultUpdateStrategy,
+            autoStash: state.autoStashOnUpdate,
+            triggeredByError: true,
+          });
+          return true;
+        }
+        return false;
+      },
+    });
   };
 
-  const runUpdate = ({ strategy, autoStash } = {}, anchor = headerBarEl) => {
+  const runUpdate = ({ strategy, autoStash } = {}, anchor = headerBarEl, { skipDivergedPrecheck = false } = {}) => {
     const activeRepo = state.snapshot?.activeRepo;
     if (!activeRepo?.worktreePath) return;
     const effectiveStrategy = VALID_STRATEGIES.has(strategy) ? strategy : state.defaultUpdateStrategy;
     const effectiveAutoStash = typeof autoStash === 'boolean' ? autoStash : state.autoStashOnUpdate;
+    if (!skipDivergedPrecheck && shouldPromptDivergedBeforeUpdate(activeRepo, effectiveStrategy)) {
+      openDivergedRecoveryModal({
+        mode: 'update',
+        repo: activeRepo,
+        anchor,
+        defaultStrategy: effectiveStrategy,
+        autoStash: effectiveAutoStash,
+        triggeredByError: false,
+      });
+      return;
+    }
     void runMutation(
       'update',
       () => apiClient.updateBranch({
@@ -1227,23 +1744,64 @@ const bootstrapPanel = () => {
         onSuccess: (result) => {
           notifyUpdateOutcome(result, anchor);
         },
+        onError: (err) => {
+          if (err instanceof ApiClientError && err.code === 'NON_FAST_FORWARD') {
+            openDivergedRecoveryModal({
+              mode: 'update',
+              repo: activeRepo,
+              anchor,
+              defaultStrategy: effectiveStrategy,
+              autoStash: effectiveAutoStash,
+              triggeredByError: true,
+            });
+            return true;
+          }
+          return false;
+        },
       },
     );
   };
 
-  const runSync = (repo, anchor) => {
+  const runSync = (repo, anchor, { strategy, autoStash, skipDivergedPrecheck = false } = {}) => {
     if (!repo?.worktreePath) return;
+    const effectiveStrategy = VALID_STRATEGIES.has(strategy) ? strategy : state.defaultUpdateStrategy;
+    const effectiveAutoStash = typeof autoStash === 'boolean' ? autoStash : state.autoStashOnUpdate;
+    if (!skipDivergedPrecheck && shouldPromptDivergedBeforeSync(repo, effectiveStrategy)) {
+      openDivergedRecoveryModal({
+        mode: 'sync',
+        repo,
+        anchor,
+        defaultStrategy: effectiveStrategy,
+        autoStash: effectiveAutoStash,
+        triggeredByError: false,
+      });
+      return;
+    }
     void runMutation(
       'sync',
       () => apiClient.syncBranch({
         worktreePath: repo.worktreePath,
-        strategy: state.defaultUpdateStrategy,
-        autoStash: state.autoStashOnUpdate,
+        strategy: effectiveStrategy,
+        autoStash: effectiveAutoStash,
       }),
       anchor,
       {
         onSuccess: (result) => {
           notifyUpdateOutcome(result, anchor);
+        },
+        onError: (err) => {
+          if (err instanceof ApiClientError && err.code === 'NON_FAST_FORWARD') {
+            openDivergedRecoveryModal({
+              mode: 'sync',
+              repo,
+              anchor,
+              defaultStrategy: effectiveStrategy,
+              autoStash: effectiveAutoStash,
+              triggeredByError: true,
+            });
+            return true;
+          }
+          return false;
         },
       },
     );
@@ -1878,6 +2436,7 @@ const bootstrapPanel = () => {
     if (normalizedTab === 'changes' && state.changesDirty && state.snapshot?.activeRepo) {
       renderChangesPanel();
     } else if (normalizedTab === 'graph') {
+      diffViewer.close({ restoreFocus: false });
       if (state.graphDirty && state.snapshot?.activeRepo) {
         state.graphDirty = false;
         renderGraph();
@@ -2201,8 +2760,44 @@ const bootstrapPanel = () => {
     });
   };
 
-  const handleBatchUpdate = () => {
+  const showBatchUpdateSummaryToast = (res) => {
     const t = getT();
+    const summary = res?.summary ?? { updated: 0, upToDate: 0, conflict: 0, skipped: 0, failed: 0 };
+    let msg = t('repos.batchUpdateToast', {
+      updated: summary.updated ?? 0,
+      upToDate: summary.upToDate ?? 0,
+      skipped: summary.skipped ?? 0,
+    });
+    if ((summary.conflict ?? 0) > 0) {
+      msg += t('repos.batchUpdateConflictSuffix', { conflict: summary.conflict });
+    }
+    if ((summary.failed ?? 0) > 0) {
+      msg += t('repos.batchUpdateFailedSuffix', { failed: summary.failed });
+    }
+    const diverged = describeBatchDivergedItems(res?.results);
+    const tone = ((summary.conflict ?? 0) > 0 || (summary.failed ?? 0) > 0) ? 'warning' : 'success';
+    if (diverged.count > 0) {
+      showToast(msg, tone, {
+        anchor: reposSectionEl,
+        detail: t('repos.batchUpdateDivergedDetail', {
+          names: diverged.items.map((item) => item.name).join(', '),
+        }),
+        action: {
+          label: t('repos.batchUpdateResolveAction'),
+          testid: 'toast-batch-diverged-resolve-btn',
+          onClick: () => openBatchDivergedRecoveryModal({
+            mode: 'update',
+            items: diverged.items,
+            anchor: reposSectionEl,
+          }),
+        },
+      });
+      return;
+    }
+    showToast(msg, tone, { anchor: reposSectionEl });
+  };
+
+  const handleBatchUpdate = () => {
     const repositories = (Array.isArray(state.snapshot?.repositories) ? state.snapshot.repositories : [])
       .filter((r) => !r.isBare && r.worktreePath);
     if (repositories.length === 0) return;
@@ -2217,20 +2812,7 @@ const bootstrapPanel = () => {
       reposSectionEl,
       {
         onSuccess: (res) => {
-          const summary = res?.summary ?? { updated: 0, upToDate: 0, conflict: 0, skipped: 0, failed: 0 };
-          let msg = t('repos.batchUpdateToast', {
-            updated: summary.updated ?? 0,
-            upToDate: summary.upToDate ?? 0,
-            skipped: summary.skipped ?? 0,
-          });
-          if ((summary.conflict ?? 0) > 0) {
-            msg += t('repos.batchUpdateConflictSuffix', { conflict: summary.conflict });
-          }
-          if ((summary.failed ?? 0) > 0) {
-            msg += t('repos.batchUpdateFailedSuffix', { failed: summary.failed });
-          }
-          const tone = ((summary.conflict ?? 0) > 0 || (summary.failed ?? 0) > 0) ? 'warning' : 'success';
-          showToast(msg, tone, { anchor: reposSectionEl });
+          showBatchUpdateSummaryToast(res);
         },
       },
     );
@@ -2260,6 +2842,35 @@ const bootstrapPanel = () => {
       case 'bare': return t('modal.batchCommit.skipBare');
       case 'prunable': return t('modal.batchCommit.skipPrunable');
       default: return t('modal.batchCommit.skipClean');
+    }
+  };
+
+  const showBatchCommitSummaryToast = (res, anchor) => {
+    const t = getT();
+    const summary = res?.summary ?? {};
+    const diverged = describeBatchDivergedItems(res?.results);
+    const tone = ((summary.pushFailed ?? 0) > 0 || (summary.failed ?? 0) > 0) ? 'warning' : 'success';
+    if (diverged.count > 0) {
+      showToast(formatBatchCommitToast(summary, t), tone, {
+        anchor,
+        detail: t('batchCommit.pushDivergedDetail', {
+          names: diverged.items.map((item) => item.name).join(', '),
+        }),
+        action: {
+          label: t('batchCommit.syncDivergedAction'),
+          testid: 'toast-batch-commit-sync-btn',
+          onClick: () => openBatchDivergedRecoveryModal({
+            mode: 'push',
+            items: diverged.items,
+            anchor,
+          }),
+        },
+      });
+    } else {
+      showToast(formatBatchCommitToast(summary, t), tone, { anchor });
+    }
+    if ((state.snapshot?.repositories?.length ?? 0) > 1) {
+      scheduleReposOverviewRefresh(80);
     }
   };
 
@@ -2382,12 +2993,7 @@ const bootstrapPanel = () => {
           anchor,
           {
             onSuccess: (res) => {
-              const summary = res?.summary ?? {};
-              const tone = ((summary.pushFailed ?? 0) > 0 || (summary.failed ?? 0) > 0) ? 'warning' : 'success';
-              showToast(formatBatchCommitToast(summary, t), tone, { anchor });
-              if ((state.snapshot?.repositories?.length ?? 0) > 1) {
-                scheduleReposOverviewRefresh(80);
-              }
+              showBatchCommitSummaryToast(res, anchor);
             },
           },
         );
@@ -2451,12 +3057,7 @@ const bootstrapPanel = () => {
           anchor,
           {
             onSuccess: (res) => {
-              const summary = res?.summary ?? {};
-              const tone = ((summary.pushFailed ?? 0) > 0 || (summary.failed ?? 0) > 0) ? 'warning' : 'success';
-              showToast(formatBatchCommitToast(summary, t), tone, { anchor });
-              if ((state.snapshot?.repositories?.length ?? 0) > 1) {
-                scheduleReposOverviewRefresh(80);
-              }
+              showBatchCommitSummaryToast(res, anchor);
             },
           },
         );
@@ -2928,6 +3529,37 @@ const bootstrapPanel = () => {
     onDelete: (branch) => openDeleteBranchModal(branch, { force: false }),
   });
 
+  const diffViewer = createDiffViewer(
+    { drawerEl: diffDrawerEl },
+    {
+      createSplitPath,
+      openModal,
+      isModalOpen: () => !modalOverlayEl.classList.contains('hidden'),
+      fetchDiff: (params, signal) => apiClient.fetchFileDiff(params, signal),
+      onOpenFile: openFileInHost,
+      onStage: async ({ worktreePath, all, paths }) => {
+        await runMutation('stage', async () => {
+          const payload = all ? { worktreePath, all: true } : { worktreePath, all: false, paths };
+          return apiClient.stageChanges(payload);
+        }, diffDrawerEl);
+      },
+      onUnstage: async ({ worktreePath, all, paths }) => {
+        await runMutation('unstage', async () => {
+          const payload = all ? { worktreePath, all: true } : { worktreePath, all: false, paths };
+          return apiClient.unstageChanges(payload);
+        }, diffDrawerEl);
+      },
+      onDiscard: async ({ worktreePath, allTracked, paths, untracked }) => {
+        await runMutation('discard', async () => {
+          const payload = allTracked
+            ? { worktreePath, allTracked: true, untracked: false }
+            : { worktreePath, allTracked: false, paths, untracked };
+          return apiClient.discardChanges(payload);
+        }, diffDrawerEl);
+      },
+    },
+  );
+
   const changesView = createChangesView(
     { bodyEl: changesBodyEl },
     {
@@ -2936,6 +3568,20 @@ const bootstrapPanel = () => {
       restoreFocus,
       openModal,
       onOpenFile: openFileInHost,
+      onOpenDiff: ({ file, groupKey, repo, anchorEl }) => {
+        const activeRepo = repo || state.snapshot?.activeRepo;
+        if (!activeRepo || !file) return;
+        diffViewer.open({
+          repo: activeRepo,
+          changes: state.snapshot?.changes ?? null,
+          revision: state.revision,
+          pendingOp: state.pendingOp,
+          t: getT(),
+          file,
+          scope: groupKey,
+          anchorEl,
+        });
+      },
       onRequestIgnore: handleRequestIgnore,
       onJumpToDirtyRepos: handleJumpToDirtyRepos,
       onStage: async ({ worktreePath, all, paths }) => {
@@ -3270,6 +3916,7 @@ const bootstrapPanel = () => {
     renderGlobalBanners(snapshot, t);
 
     if (!state.hasLoadedInitial) {
+      diffViewer.close({ restoreFocus: false });
       conflictBannerEl.classList.add('hidden');
       reposSectionEl.classList.add('hidden');
       worktreesSectionEl.classList.add('hidden');
@@ -3285,6 +3932,7 @@ const bootstrapPanel = () => {
     loadingStateEl?.classList.add('hidden');
 
     if (repositories.length === 0 || !snapshot?.activeRepo) {
+      diffViewer.close({ restoreFocus: false });
       state.lastMetadataSignature = null;
       conflictBannerEl.classList.add('hidden');
       reposSectionEl.classList.add('hidden');
@@ -3350,6 +3998,16 @@ const bootstrapPanel = () => {
       } else {
         state.changesDirty = true;
       }
+    }
+
+    if (diffViewer.isOpen()) {
+      diffViewer.syncSnapshot({
+        activeRepo: snapshot.activeRepo,
+        changes: snapshot.changes,
+        revision: state.revision,
+        pendingOp: state.pendingOp,
+        t,
+      });
     }
   };
 
@@ -3574,6 +4232,7 @@ const bootstrapPanel = () => {
     const repoOrWorktreeChanged = prevRepo?.id !== nextRepo?.id || prevRepo?.worktreePath !== nextRepo?.worktreePath;
     const shouldAutoFetch = !forceRefresh && (autoFetch || (Boolean(nextRepo) && repoOrWorktreeChanged));
     if (repoOrWorktreeChanged) {
+      diffViewer.close({ restoreFocus: false });
       graphView.handleWorktreeSwitch();
       changesView.handleWorktreeSwitch();
       state.graphLimit = INITIAL_GRAPH_LIMIT;
